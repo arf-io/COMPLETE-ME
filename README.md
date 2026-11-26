@@ -64,9 +64,12 @@ It reads help text in several formats:
 ### Where generated completions come from
 
 COMPLETE-ME keeps installed shell completions. When it needs to generate one, it reads manual
-pages and script source and can use a bounded `cmd --help` probe. With bubblewrap installed, the
-probe runs in a read-only filesystem with private `/tmp` and `/run` directories and an isolated
-network. Without bubblewrap, probing follows a deny list and reads scripts as source.
+pages and script source and can use a bounded `cmd --help` probe (or `cmd help SUB` for tools
+that advertise it, such as `launchctl`). On Linux with bubblewrap, the probe runs in a read-only
+filesystem with private `/tmp` and `/run` directories and an isolated network. On macOS it runs
+under `sandbox-exec`: no network or Unix sockets, no writes outside a private temp directory, no
+Mach service lookups, Apple Events or signals to other processes. There, and without any sandbox,
+probing also follows a deny list and reads scripts as source.
 
 Help discovery only uses `--help` when invoking a command. Names are validated and descriptions
 are quoted before your shell sees them.
@@ -306,7 +309,7 @@ bash-to-fish phrasebook for the bits you never remember: `export X=1` is `set -g
 | **fish 4+** | Generated and live completions, candidate descriptions, snippets, Bash-to-fish translation, and function and PATH management. |
 | **Bash 4.2+** | Generated and live completions, snippets, and the regex and explanation tools. Works with or without Bash completion. `--with-blesh` adds optional suggestions and highlighting. |
 | **zsh** | Generated and live completions, candidate descriptions, snippets, and the regex and explanation tools. Uses installed zsh-autosuggestions and zsh-syntax-highlighting when available. |
-| **macOS** | Tested with fish, Bash and zsh. Help discovery reads scripts and can call `--help` on binaries that pass its deny list when bubblewrap is unavailable. |
+| **macOS** | Tested with fish, Bash and zsh. Help discovery reads scripts and runs `--help` on binaries that pass its deny list, inside `sandbox-exec`. |
 
 In bash and zsh, every piece can be switched off on its own: `COMPLETE_ME_NO_KEYS`, `_NO_ABBRS`,
 `_NO_HISTORY`, `_NO_CLIPBOARD`, `_NO_PREGEN`, `_NO_PLUGINS`.

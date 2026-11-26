@@ -31,12 +31,15 @@ typeset -g _cm_prev_default="${_comps[-default-]:-_default}"
 # ---------------------------------------------------------------- generate on miss
 
 _complete_me_loader() {
-    local cmd=${words[1]:t} f
+    local cmd=${words[1]:t} f prog=${(Q)words[1]} by_path=
+    # A program typed by its path (an app bundle tool) uses what was generated for its name.
+    [[ $prog == '~/'* ]] && prog=$HOME/${prog#\~/}
+    [[ $prog == */* && -f $prog && -x $prog ]] && by_path=1
     # The command hash can miss an executable created after the first Tab.
     if [[ $cmd == [A-Za-z0-9_][A-Za-z0-9_.+-]# ]] &&
-        { (( $+commands[$cmd] )) || whence -p -- "$cmd" >/dev/null; }; then
+        { [[ -n $by_path ]] || (( $+commands[$cmd] )) || whence -p -- "$cmd" >/dev/null; }; then
         f=$_cm_zsh_cache/$cmd.zsh
-        if [[ ! -r $f ]]; then
+        if [[ ! -r $f && -z $by_path ]]; then
             complete-me gen --quick --quiet -- $cmd 2>/dev/null
             [[ -r $f ]] && { complete-me gen --quiet -- $cmd &>/dev/null &! }
         fi

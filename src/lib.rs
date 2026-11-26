@@ -4,6 +4,7 @@ pub mod model;
 pub mod parse;
 pub mod scriptscan;
 pub mod probe;
+pub mod bulk;
 pub mod render;
 pub mod cli;
 pub mod rx;

@@ -455,7 +455,21 @@ function __complete_me_tab -d 'complete-me: generate completions on the first TA
             disown 2>/dev/null
         end
     end
+    string match -q '*/*' -- "$cmd"; and __complete_me_path_completions
     __complete_me_inside_token; or commandline -f complete
+end
+
+# A program typed by its path, such as a tool inside an app bundle: fish keys completions
+# by command name, so bind the generated ones for that name to this path (once per path).
+function __complete_me_path_completions
+    set -l prog (commandline -pc --tokens-expanded)[1]
+    set -l name (path basename -- "$prog")
+    string match -qr '^[A-Za-z0-9_][\w.+-]*$' -- "$name"; or return
+    contains -- "$prog" $__cm_path_bound; and return
+    set -ga __cm_path_bound "$prog"
+    set -l file $__complete_me_gen/$name.fish
+    test -e $file; or return
+    string replace -r -- '^complete -c '(string escape --style=regex -- $name)' ' 'complete -p '(string escape -- "$prog")' ' <$file | source
 end
 
 function __complete_me_postexec --on-event fish_postexec -d 'complete-me: pre-generate for commands you run'
@@ -508,6 +522,10 @@ function __complete_me_regex_slot -d 'complete-me: is the cursor in the pattern 
     set -q toks[1]; or return 1
     set -l tool (path basename -- $toks[1])
     set -l prev $toks[-1]
+    # A word starting with - is an option (rg --colo…) unless it follows -e/--regexp.
+    if string match -q -- '-*' (commandline -ct); and not contains -- $prev -e --regexp --expression
+        return 1
+    end
     set -l argopts
     switch $tool
         case find

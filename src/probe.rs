@@ -1,10 +1,14 @@
 //! Gather help text for a command without letting it do anything.
 //!
 //! Trust order: man page (pure text) > static script reading > `cmd [sub] --help`.
-//! `--help` only ever runs inside a bubblewrap sandbox: read-only filesystem, no network,
-//! private /tmp and /run (so no D-Bus, agent or docker sockets), killed with us.
-//! Without bwrap, binaries get `--help` only if they are not on the deny list, and scripts
-//! are read, never run. The target is never run bare, and never with -h or -?.
+//! `--help` runs inside a sandbox:
+//! - Linux: bubblewrap. Read-only filesystem, no network, private /tmp and /run (so no
+//!   D-Bus, agent or docker sockets), killed with us.
+//! - macOS: sandbox-exec (Seatbelt). No network or Unix sockets, no writes except /dev/null
+//!   and a private temp dir, no Mach service lookups, no IOKit, no Apple Events, no signals
+//!   to other processes. Deny-listed commands and scripts are still never run there.
+//! Without a sandbox, binaries get `--help` only if they are not on the deny list, and
+//! scripts are read, never run. The target is never run bare, and never with -h or -?.
 
 use crate::model::Command;
 use crate::parse::{clean, parse_help};
@@ -12,13 +16,19 @@ use crate::re;
 use crate::scriptscan;
 use crate::util::*;
 use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-const NEVER_RUN: &[&str] = &[
+pub const NEVER_RUN: &[&str] = &[
     "shutdown", "reboot", "poweroff", "halt", "init", "telinit", "kill", "killall", "pkill", "rm", "dd", "shred",
     "wipefs", "fdisk", "sfdisk", "parted", "mkfs", "mkswap", "sudo", "doas", "su", "pkexec", "login", "passwd",
     "yes", "cat", "tee", "sh", "bash", "zsh", "fish", "python", "python3", "node", "perl", "ruby", "vim", "nvim",
     "emacs", "nano", "less", "more", "top", "htop",
+    // macOS: clipboard, firmware variables, sound, screen, scripting, launching, privacy,
+    // boot, disks, power.
+    "pbcopy", "pbpaste", "nvram", "say", "afplay", "screencapture", "osascript", "open", "tccutil",
+    "bless", "systemsetup", "networksetup", "softwareupdate", "kextload", "kextunload", "diskutil",
+    "asr", "csrutil", "spctl", "fdesetup", "pmset", "caffeinate",
 ];
 const MAX_SUBCOMMANDS: usize = 80;
 const MAX_DEPTH: usize = 3;
@@ -27,25 +37,96 @@ pub fn safe_name(name: &str) -> bool {
     is_match(re!(r"^[A-Za-z0-9_][\w.+-]*$"), name)
 }
 
-pub fn sandbox_prefix() -> Option<Vec<String>> {
+#[derive(Clone, Debug, PartialEq)]
+pub enum Sandbox {
+    Bwrap(Vec<String>),
+    Seatbelt(Vec<String>),
+}
+
+impl Sandbox {
+    pub fn prefix(&self) -> &[String] {
+        match self {
+            Sandbox::Bwrap(p) | Sandbox::Seatbelt(p) => p,
+        }
+    }
+}
+
+/// Seatbelt profile for `sandbox-exec -p`: everything allowed except what lets a program
+/// change the system or reach anything outside it.
+pub fn seatbelt_profile(tmp: &Path) -> String {
+    let tmp = tmp.to_string_lossy().replace('\\', "\\\\").replace('"', "\\\"");
+    format!(
+        "(version 1)(allow default)\
+         (deny network*)\
+         (deny file-write*)\
+         (allow file-write* (literal \"/dev/null\") (literal \"/dev/dtracehelper\") (subpath \"{tmp}\"))\
+         (deny mach-lookup)(deny iokit-open)(deny appleevent-send)\
+         (deny signal)(allow signal (target self))"
+    )
+}
+
+/// The private, writable temp dir handed to sandboxed commands as TMPDIR.
+pub fn sandbox_tmp() -> Option<PathBuf> {
+    static TMP: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
+    TMP.get_or_init(|| {
+        // SAFETY: getuid has no preconditions.
+        let uid = unsafe { libc::getuid() };
+        let dir = std::env::temp_dir().join(format!("complete-me-sandbox-{uid}"));
+        std::fs::create_dir_all(&dir).ok()?;
+        // Seatbelt matches resolved paths (/var → /private/var).
+        dir.canonicalize().ok()
+    })
+    .clone()
+}
+
+pub fn sandbox() -> Option<Sandbox> {
     if std::env::var("COMPLETE_ME_SANDBOX").as_deref() == Ok("off") {
         return None;
     }
-    let bwrap = which("bwrap")?;
-    let mut v = vec![bwrap.to_string_lossy().into_owned()];
-    // Read-only blocks writes but not connect() on Unix sockets, so the socket directories
-    // (/run: session D-Bus, systemd, docker.sock, agents; /tmp: X11, tmux) get private tmpfs.
-    for a in [
-        "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp", "--tmpfs", "/run",
-        "--unshare-all", "--die-with-parent", "--new-session", "--",
-    ] {
-        v.push(a.into());
+    if let Some(bwrap) = which("bwrap") {
+        let mut v = vec![bwrap.to_string_lossy().into_owned()];
+        // Read-only blocks writes but not connect() on Unix sockets, so the socket directories
+        // (/run: session D-Bus, systemd, docker.sock, agents; /tmp: X11, tmux) get private tmpfs.
+        for a in [
+            "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp", "--tmpfs", "/run",
+            "--unshare-all", "--die-with-parent", "--new-session", "--",
+        ] {
+            v.push(a.into());
+        }
+        return Some(Sandbox::Bwrap(v));
     }
-    Some(v)
+    let seatbelt = Path::new("/usr/bin/sandbox-exec");
+    if cfg!(target_os = "macos") && seatbelt.is_file() {
+        let profile = seatbelt_profile(&sandbox_tmp()?);
+        return Some(Sandbox::Seatbelt(vec![seatbelt.to_string_lossy().into_owned(), "-p".into(), profile]));
+    }
+    None
+}
+
+pub fn sandbox_prefix() -> Option<Vec<String>> {
+    sandbox().map(|s| s.prefix().to_vec())
+}
+
+/// Run ARGV inside the sandbox, capturing stdout and stderr. None when there is no sandbox.
+pub fn run_sandboxed(argv: &[String], secs: f64) -> Option<String> {
+    let sandbox = sandbox()?;
+    let mut full = sandbox.prefix().to_vec();
+    full.extend(argv.iter().cloned());
+    Some(run_in(&full, secs, true))
 }
 
 fn run(argv: &[String], secs: f64) -> String {
-    run_captured(argv, Duration::from_secs_f64(secs), Some(&help_env()))
+    run_in(argv, secs, false)
+}
+
+fn run_in(argv: &[String], secs: f64, sandboxed: bool) -> String {
+    let mut env = help_env();
+    if sandboxed {
+        if let Some(tmp) = sandbox_tmp() {
+            env.push(("TMPDIR".into(), tmp.to_string_lossy().into_owned()));
+        }
+    }
+    run_captured(argv, Duration::from_secs_f64(secs), Some(&env))
 }
 
 pub fn is_script(path: &std::path::Path) -> bool {
@@ -74,19 +155,30 @@ pub fn man_text_timeout(name: &str, secs: f64) -> String {
 }
 
 pub fn help_text(argv: &[String], secs: f64) -> String {
-    let mut full: Vec<String> = match sandbox_prefix() {
-        Some(p) => p,
-        None => {
-            let base = std::path::Path::new(&argv[0]).file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-            if NEVER_RUN.contains(&base.as_str()) || is_script(std::path::Path::new(&argv[0])) {
-                return String::new();
-            }
-            vec![]
+    let mut argv = argv.to_vec();
+    argv.push("--help".into());
+    guarded(&argv, secs)
+}
+
+/// Run a complete help query (`CMD --help`, `CMD help SUB`) under the strongest protection
+/// available. Only bubblewrap is trusted with scripts and deny-listed commands.
+fn guarded(argv: &[String], secs: f64) -> String {
+    let sandbox = sandbox();
+    if !matches!(sandbox, Some(Sandbox::Bwrap(_))) {
+        let base = Path::new(&argv[0]).file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+        if NEVER_RUN.contains(&base.as_str()) || is_script(Path::new(&argv[0])) {
+            return String::new();
         }
-    };
+    }
+    let sandboxed = sandbox.is_some();
+    let mut full: Vec<String> = sandbox.map(|s| s.prefix().to_vec()).unwrap_or_default();
     full.extend(argv.iter().cloned());
-    full.push("--help".into());
-    run(&full, secs)
+    run_in(&full, secs, sandboxed)
+}
+
+/// Top-level help that advertises `CMD help <subcommand>` (launchctl, security, tmutil…).
+pub fn advertises_help_sub(text: &str) -> bool {
+    is_match(re!(r"(?im)\bhelp\s+[\[<]?(sub)?(command|cmd|verb|topic)s?[\]>]?"), text)
 }
 
 pub fn looks_like_help(text: &str) -> bool {
@@ -155,8 +247,20 @@ fn probe_level(path: &str, parent: &mut Command, prefix: Vec<String>, parent_tex
                 argv.push(sub.clone());
                 let sub = sub.clone();
                 let over = started.elapsed().as_secs_f64() > budget;
+                let help_sub = advertises_help_sub(parent_text);
                 std::thread::spawn(move || {
-                    let text = if over { String::new() } else { help_text(&argv, 3.0) };
+                    if over {
+                        return (sub, String::new());
+                    }
+                    let mut text = help_text(&argv, 3.0);
+                    if help_sub && !looks_like_help(&text) {
+                        // `CMD help SUB`, for tools whose subcommands ignore --help.
+                        let mut asked = argv.clone();
+                        let name = asked.pop().unwrap_or_default();
+                        asked.push("help".into());
+                        asked.push(name);
+                        text = guarded(&asked, 3.0);
+                    }
                     (sub, text)
                 })
             })
@@ -217,6 +321,16 @@ pub fn gather(name: &str, quick: bool) -> Option<Command> {
             return Some(model);
         }
     }
+    gather_at(name, &path, quick, true)
+}
+
+/// Gather for the executable at PATH. With `run_help` false nothing is executed: only the
+/// man page, a static read of scripts and NAME-sub executables on PATH are used.
+pub fn gather_at(name: &str, path: &Path, quick: bool, run_help: bool) -> Option<Command> {
+    if !safe_name(name) {
+        return None;
+    }
+    let path = path.to_path_buf();
     let path_s = path.to_string_lossy().into_owned();
     let started = Instant::now();
     let mut cmd = Command::new(name);
@@ -231,7 +345,7 @@ pub fn gather(name: &str, quick: bool) -> Option<Command> {
     // Quick mode runs --help and man at the same time so TAB never waits for both in a row.
     let (help_secs, man_secs) = if quick { (1.0, 1.0) } else { (4.0, 4.0) };
     let p2 = path_s.clone();
-    let help_thread = std::thread::spawn(move || help_text(&[p2], help_secs));
+    let help_thread = std::thread::spawn(move || if run_help { help_text(&[p2], help_secs) } else { String::new() });
     let n2 = name.to_string();
     let man_thread = std::thread::spawn(move || man_text_timeout(&n2, man_secs));
     let h = help_thread.join().unwrap_or_default();
@@ -248,7 +362,7 @@ pub fn gather(name: &str, quick: bool) -> Option<Command> {
     if !found {
         return None;
     }
-    if !quick && sandbox_prefix().is_some() && !cmd.subcommands.is_empty() {
+    if run_help && !quick && sandbox().is_some() && !cmd.subcommands.is_empty() {
         probe_level(&path_s, &mut cmd, vec![], &h, started, 25.0, 1);
     }
     Some(cmd)

@@ -52,6 +52,10 @@ impl Env {
             .env_remove("AWS_ENDPOINT_URL_S3")
             .env_remove("AWS_DATA_PATH")
             .env("complete_me_force", "1");
+        // A valid UTF-8 locale whatever the host's: lines contain non-ASCII text, and an
+        // unknown locale makes Bash count bytes where the editor counts characters.
+        let utf8 = if cfg!(target_os = "macos") { "en_US.UTF-8" } else { "C.UTF-8" };
+        c.env("LC_ALL", utf8).env("LANG", utf8);
         c
     }
     fn fish_with(&self, line: &str, clip: Option<&str>) -> Vec<(String, String)> {
@@ -2160,4 +2164,34 @@ fn wrappers_and_separators_reach_the_wrapped_command_on_the_first_tab() {
         let got = e.zsh(line, None);
         assert!(got.iter().any(|(_, w)| w == "alpha"), "zsh {line:?}: {got:?}");
     }
+}
+
+/// A program typed by its path (for example a tool inside an app bundle) gets the generated
+/// completions for its name: fish needs them bound to the path; bash and zsh fall back to the
+/// name themselves.
+#[test]
+fn a_program_typed_by_its_path_uses_the_completions_for_its_name() {
+    if !have("zsh") {
+        return; // the pty harnesses run under zsh's zpty
+    }
+    let e = Env::new("bypath");
+    // ztbundle exists only inside the bundle: completions generated for it, not on PATH.
+    let gen = e.tmp.join("cache/complete-me");
+    for (from, to) in [("fish/zerotier-cli.fish", "fish/ztbundle.fish"), ("bash/zerotier-cli", "bash/ztbundle"), ("zsh/zerotier-cli.zsh", "zsh/ztbundle.zsh")] {
+        let text = std::fs::read_to_string(gen.join(from)).unwrap().replace("zerotier-cli", "ztbundle").replace("zerotier_cli", "ztbundle");
+        std::fs::write(gen.join(to), text).unwrap();
+    }
+    let prog = e.tmp.join("apps/Demo.app/Contents/MacOS/ztbundle");
+    std::fs::create_dir_all(prog.parent().unwrap()).unwrap();
+    std::fs::write(&prog, "#!/bin/sh\nexit 1\n").unwrap();
+    std::fs::set_permissions(&prog, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let line = format!("{} list", prog.display());
+    if have("fish") {
+        let runtime = Path::new(env!("CARGO_MANIFEST_DIR")).join("shell/fish/complete_me.fish");
+        let out = e.cmd("zsh").args(["-f", &harness("fish_pty.zsh"), runtime.to_str().unwrap(), &line]).output().unwrap();
+        let out = String::from_utf8_lossy(&out.stdout);
+        assert!(out.lines().any(|l| l.starts_with("listnetworks")) || out.contains("ztbundle listnetworks"), "fish: {out}");
+    }
+    let got = e.zsh(&line, None);
+    assert!(got.iter().any(|(_, w)| w == "listnetworks"), "zsh: {got:?}");
 }

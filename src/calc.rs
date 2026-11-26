@@ -926,6 +926,60 @@ mod tests {
     }
 
     #[test]
+    fn every_function_and_constant() {
+        let close = |expression: &str, want: f64| {
+            let got = evaluate(expression, None).unwrap_or_else(|e| panic!("{expression}: {e}"));
+            assert!((got - want).abs() < 1e-12, "{expression}: {got} != {want}");
+        };
+        close("cbrt(27)", 3.0);
+        close("abs(-2.5)", 2.5);
+        close("sin(0) + cos(0) + tan(0)", 1.0);
+        close("asin(1) - pi/2", 0.0);
+        close("acos(1) + atan(0)", 0.0);
+        close("atan(1, 1) - pi/4", 0.0);
+        close("deg(pi) + rad(180) - pi", 180.0);
+        close("ln(e) + log(100) + exp(0)", 4.0);
+        close("floor(2.7) + ceil(2.1) + round(2.5)", 8.0);
+        close("min(3, 4) + max(3, 4) + pow(2, 10)", 1031.0);
+        close("fact(5) + 4!", 144.0);
+        close("tau - 2*pi", 0.0);
+        close("+3 - -2 + .5 + 1.5e2 + 2E-1", 155.7);
+        for bad in ["sqrt(4", "min(1)", "sin(1, 2)", "fact(2.5)", "(-1)!", "1e", "pi(2)"] {
+            assert!(evaluate(bad, None).is_err(), "{bad}");
+        }
+        assert_eq!(evaluate("ans", None), Err("no previous answer"));
+    }
+
+    #[test]
+    fn numbers_render_compactly() {
+        assert_eq!(render(0.0), "0");
+        assert_eq!(render(-0.0), "0");
+        assert_eq!(render(68.0), "68");
+        assert_eq!(render(1e20), "1e20");
+        assert_eq!(render(1.5e-9), "1.5e-9");
+        assert_eq!(operand("-3"), "(-3)");
+        assert_eq!(operand("3"), "3");
+    }
+
+    #[test]
+    fn line_shapes_that_are_not_calculations() {
+        let s = Session::default();
+        for line in ["x:=", "2 := 3=", "pi:=3=", "a:=b:=1=", "1+1=2 x:=3 y:=4=", "1=;", ";=", "`unterminated=", "$(=", "${bad name}=", "$=", "${}="] {
+            assert!(!matches!(editor_edit_session(line, "", &s), Outcome::Done(_)), "{line}");
+        }
+        // A line longer than the limit, or spanning lines, is never a calculation.
+        assert!(matches!(editor_edit_session(&format!("{}=", "1+".repeat(3000) + "1"), "", &s), Outcome::No));
+        assert!(matches!(editor_edit_session("1+1\n=", "", &s), Outcome::No));
+        // Text to the right of the cursor must not be part of an expression.
+        assert!(matches!(editor_edit_session("2+4=", "7", &s), Outcome::No));
+        assert!(matches!(editor_edit_session("2+4=6*", "foo", &s), Outcome::No));
+        // `…=6=` repeats the answer as a step of its own.
+        assert_eq!(rows("2+4=6=", &s)[0], "ans\t6");
+        // A finished statement can be a chain too.
+        assert_eq!(rows("2+4=6; ans*2=", &s)[0], "ans\t12");
+    }
+
+    #[test]
     fn rejects_errors_without_any_shell_semantics() {
         for expression in [
             "",

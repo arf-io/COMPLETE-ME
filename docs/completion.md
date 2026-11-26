@@ -4,6 +4,42 @@ COMPLETE-ME integrates with fish 4+, Bash 4.2+, and zsh on Linux and macOS. It c
 completions from help, manuals, and script source. Live providers handle arguments whose values
 depend on a running service, local project, configured account, or repository.
 
+## Generate for every command
+
+Completions are generated on the first Tab for each command. To generate ahead of time for
+everything at once:
+
+    complete-me gen --all-on-path              # every command on PATH (first of each name)
+    complete-me gen --all-executables          # also system dirs and application bundles
+    complete-me gen --all-executables --list   # what would be generated, and from where
+    complete-me gen --all-on-path --limit 100  # a sample first
+
+- **--all-executables** adds `/bin`, `/sbin`, `/usr/bin`, `/usr/sbin`, `/usr/local/bin`,
+  `/usr/local/sbin` and `/opt/homebrew/{bin,sbin}` when they are not on PATH, and the programs in
+  the `MacOS`, `bin`, `sbin`, `Helpers` and `libexec` folders of `/Applications/**.app`,
+  `/System/Applications` and `~/Applications`. Bundle programs are never run: only their
+  manual page and a static read of scripts are used. Their completions apply when you type the
+  program's path, and a command on PATH with the same name always wins.
+- Commands that fish already completes are left alone, so their completions are not shadowed.
+  **--force** regenerates everything, including those.
+- Runs are resumable: results younger than a week are kept, so running again continues where a
+  run stopped. **--refresh** regenerates what COMPLETE-ME generated before, for example after
+  an upgrade.
+- **--jobs N** sets how many commands are processed at a time (default: half the CPUs, at most
+  eight). One bulk run is allowed at a time.
+- Each command is worked out in its own process and gets two minutes
+  (`COMPLETE_ME_GEN_TIMEOUT=SECONDS` to change). One that takes longer is skipped, reported as
+  timed out, and not retried for a week unless you pass **--force**.
+- Each command's outcome is written to `~/.cache/complete-me/log/gen-all.tsv`: generated (with
+  option and subcommand counts and sources), up to date, native, nothing found, timed out, refused or
+  failed.
+
+`--help` probes run in the sandbox described in the README (bubblewrap on Linux,
+`sandbox-exec` on macOS). Tools whose top-level help advertises `help <command>` are also
+asked `CMD help SUB` for each subcommand. Generated files live in `~/.cache/complete-me`, which
+the shell hooks add to their completion paths. That keeps them apart from completions you or
+your packages install, and `complete-me forget CMD` or deleting the folder removes them.
+
 ## Work inside a command line
 
 Place the cursor at the end of a token or inside one. Tab uses the context to its left. Inside a
