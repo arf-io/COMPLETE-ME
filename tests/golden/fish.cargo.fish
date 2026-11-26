@@ -25,17 +25,17 @@ complete -c cargo -n '__complete_me_subcommand cargo_e0d6ae' -f -a 'uninstall' -
 complete -c cargo -n '__complete_me_at cargo_e0d6ae' -f
 complete -c cargo -n '__complete_me_at cargo_e0d6ae' -s 'V' -l 'version' -d 'Print version info and exit'
 complete -c cargo -n '__complete_me_at cargo_e0d6ae' -l 'list' -d 'List installed commands'
-complete -c cargo -n '__complete_me_at cargo_e0d6ae' -l 'explain' -d 'Provide a detailed explanation of a rustc error message' -r -a '(__complete_me_hist_optvals cargo --explain)'
+complete -c cargo -n '__complete_me_at cargo_e0d6ae' -l 'explain' -d 'Provide a detailed explanation of a rustc error message ‹code›' -r -a '(__complete_me_hist_optvals cargo --explain)'
 complete -c cargo -n '__complete_me_at cargo_e0d6ae' -s 'v' -l 'verbose' -d 'Use verbose output (-vv very verbose/build.rs output)'
 complete -c cargo -n '__complete_me_at cargo_e0d6ae' -s 'q' -l 'quiet' -d 'Do not print cargo log messages'
 function __cm_v_cargo_e0d6ae_1; printf '%s\t%s\n' 'auto' '' 'always' '' 'never' ''; end
-complete -c cargo -n '__complete_me_at cargo_e0d6ae' -l 'color' -d 'Coloring [possible values: auto, always, never]' -x -a '(__cm_v_cargo_e0d6ae_1)'
-complete -c cargo -n '__complete_me_at cargo_e0d6ae' -s 'C' -d 'Change to DIRECTORY before doing anything (nightly-only)' -xa '(__fish_complete_directories (commandline -ct))'
+complete -c cargo -n '__complete_me_at cargo_e0d6ae' -l 'color' -d 'Coloring [possible values: auto, always, never] ‹auto|always|never›' -x -a '(__cm_v_cargo_e0d6ae_1)'
+complete -c cargo -n '__complete_me_at cargo_e0d6ae' -s 'C' -d 'Change to DIRECTORY before doing anything (nightly-only) ‹directory: dir›' -xa '(__fish_complete_directories (commandline -ct))'
 complete -c cargo -n '__complete_me_at cargo_e0d6ae' -l 'locked' -d 'Assert that `Cargo.lock` will remain unchanged'
 complete -c cargo -n '__complete_me_at cargo_e0d6ae' -l 'offline' -d 'Run without accessing the network'
 complete -c cargo -n '__complete_me_at cargo_e0d6ae' -l 'frozen' -d 'Equivalent to specifying both --locked and --offline'
-complete -c cargo -n '__complete_me_at cargo_e0d6ae' -l 'config' -d 'Override a configuration value' -rF
-complete -c cargo -n '__complete_me_at cargo_e0d6ae' -s 'Z' -d 'Unstable (nightly-only) flags to Cargo, see \'cargo -Z help\' for details' -r -a '(__complete_me_hist_optvals cargo -Z)'
+complete -c cargo -n '__complete_me_at cargo_e0d6ae' -l 'config' -d 'Override a configuration value ‹key=value|path: file›' -rF
+complete -c cargo -n '__complete_me_at cargo_e0d6ae' -s 'Z' -d 'Unstable (nightly-only) flags to Cargo, see \'cargo -Z help\' for details ‹flag›' -r -a '(__complete_me_hist_optvals cargo -Z)'
 complete -c cargo -n '__complete_me_at cargo_e0d6ae' -s 'h' -l 'help' -d 'Print help'
 complete -c cargo -n '__complete_me_at cargo_e0d6ae build' -k -a '(__complete_me_hist_args cargo build)'
 complete -c cargo -n '__complete_me_at cargo_e0d6ae check' -k -a '(__complete_me_hist_args cargo check)'

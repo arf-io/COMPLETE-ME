@@ -24,6 +24,7 @@ usage: complete-me <command> [args]
   cloud …             list Lambda Cloud instances or DreamHost DNS names
   kube CONTEXT NS …   run kubectl with a selected context and namespace
   zfs-path DATASET    resolve a mounted local dataset and optional relative path
+  log-predicate       guided macOS log predicate builder (fzf; alt-P in the shells)
   calc 'EXPRESSION'   evaluate a scientific arithmetic expression
   bytes FILE          show local file landmarks and byte offsets
   recipe …            list | show NAME | expand NAME [VALUE…]
@@ -78,6 +79,9 @@ pub fn main(args: &[String]) -> i32 {
         "_fish-edit" => cursor::fish_edit(rest),
         "_bash-edit" => extras::bash_edit(rest),
         "_effective" => cmdline::run(rest),
+        "_log-catalog" => live::macos_log::harvest(rest),
+        "_log-pred-preview" => live::log_builder::preview(rest),
+        "log-predicate" => live::log_builder::build(rest),
         "clip" => extras::run_clip(rest),
         other => {
             eprintln!("complete-me: unknown command {other:?}\n\n{USAGE}");

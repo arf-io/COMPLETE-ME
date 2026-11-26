@@ -442,6 +442,13 @@ fn compute_with_right(line: &Line, right: &str, history: &[String], want_clip: b
         }
     }
 
+    // macOS log predicates: the whole predicate so far with its next piece, single-quoted.
+    if cmd == "log" && crate::live::macos_log::predicate_slot(words) && line.scope.blocker("log").is_none() {
+        let rows = crate::live::macos_log::predicate(cur, words).into_iter().map(|(v, d)| (sq(&v), d)).collect();
+        push(&mut out, "pred", rows);
+        out.replace = true;
+        return out;
+    }
     // Regex patterns: only these make sense in the pattern slot. Quoted, so they paste safely.
     if regex_slot(words) {
         let rows = rx::candidates(words, &line.raw).into_iter().map(|(v, d)| (sq(&v), d)).collect();
@@ -538,7 +545,7 @@ fn compute_with_right(line: &Line, right: &str, history: &[String], want_clip: b
 /// The unquoted value of a row (regex rows arrive single-quoted, find's `\;` and `\(` escaped).
 fn bare(g: &str, v: &str) -> String {
     match g {
-        "regex" if v.len() >= 2 && v.starts_with('\'') && v.ends_with('\'') => v[1..v.len() - 1].replace("'\\''", "'"),
+        "regex" | "pred" if v.len() >= 2 && v.starts_with('\'') && v.ends_with('\'') => v[1..v.len() - 1].replace("'\\''", "'"),
         "find" if v.starts_with('\\') => v[1..].to_string(),
         _ => v.to_string(),
     }
@@ -573,7 +580,8 @@ fn bash_replacement(raw: &str, g: &str, v: &str, breaks: &str, token: Option<&cr
     } else {
         (None, b)
     };
-    let more_to_type = token.is_some() || b.ends_with(['/', '=']) || (g == "live" && b.ends_with(':'));
+    // A log predicate grows clause by clause inside one quote: never close it.
+    let more_to_type = token.is_some() || b.ends_with(['/', '=']) || (g == "live" && b.ends_with(':')) || g == "pred";
     // Bash history expansion can rewrite an exclamation point inside double quotes.
     if open == Some('"') && b.contains('!') && g == "live" { return None; }
     Some(match open {
@@ -585,7 +593,9 @@ fn bash_replacement(raw: &str, g: &str, v: &str, breaks: &str, token: Option<&cr
                 .map(|(i, c)| i + c.len_utf8())
                 .unwrap_or(0);
             let part = b.strip_prefix(&raw[..cut]).unwrap_or(b);
-            if token.is_none() && cut == 0 && matches!(g, "regex" | "find") {
+            if token.is_none() && cut == 0 && g == "pred" {
+                format!("'{}", b.replace('\'', "'\\''"))
+            } else if token.is_none() && cut == 0 && matches!(g, "regex" | "find") {
                 v.to_string()
             } else if matches!(g, "ssh" | "live") {
                 // Keep the typed prefix visible to Readline, including ~ in ssh paths.

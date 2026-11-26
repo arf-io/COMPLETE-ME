@@ -61,6 +61,52 @@ looked up after `sudo` or `doas`. Root's daemon, context or login can differ fro
 System-wide local inventories still are: `log` predicates, `dd` devices, network interfaces,
 ZFS pools and `launchctl` services.
 
+## macOS `log`
+
+`log <Tab>` lists its commands, and each command offers only its own options. COMPLETE-ME reads
+the options from the installed binary's `log help COMMAND` pages, so they match your macOS
+version. On macOS 27, for example, `log show -P` is the predicate and `-p` is the process, the
+reverse of the manual page. Arguments show what they expect. Enumerated ones complete their
+values: `--style`, `--color`, `--level`, `--type`, `--sort`, `--last`, `--timeout`, `--size`
+and `--count`. Paths complete only where `log` takes a path.
+
+| Slot | Values |
+|---|---|
+| `--predicate`, `--highlight-predicate` | Predicate building blocks: fields, comparisons, values, `AND`/`OR` |
+| `--process` | Running processes (names, or PIDs once you type a digit) and recently logging ones |
+| `--subsystem`, `--category` | Subsystems on this Mac; the categories of the selected subsystem |
+| `--sender` | Libraries and frameworks that logged recently |
+| `--mode` | `key:value` pairs valid for the chosen scope, comma-separated |
+| `--start`, `--end` | Today, yesterday, an hour ago, now, `@unixtime` |
+| `--user`, `--timezone` | Local accounts and UIDs; `local` and zoneinfo names |
+
+### Predicates
+
+Tab builds a predicate one piece at a time inside one open quote. After `--predicate `, Tab
+offers the fields, each with its type and meaning. Next come the comparisons that fit the
+field's type. Then the values for that field:
+
+- **`subsystem`:** subsystems on this Mac, most active first.
+- **`category`:** categories of the subsystem already in the predicate.
+- **`process` and `sender`:** running and recently logging ones.
+- **`messageType` and `eventType`:** their fixed values.
+- **`date`:** preset times, inserted as `CAST(…, "NSDate")`, the date form `log` compares correctly.
+
+Last comes `AND`, `OR`, `AND NOT` or `)`. Shorthand (`s=com.apple.xpc and type=error`) and
+aliases from `~/.logrc` also complete. In fish, choices appear in fish's pager with their
+explanations. Picking one closes the quote, and the next Tab reopens an unfinished predicate.
+
+Alt+Shift+P opens the guided builder, also available as `complete-me log-predicate`. It walks
+through four steps: field › comparison › value › next. Each step is a searchable list with
+explanations. `IN` marks several values with Tab, and `BETWEEN` asks for the start, then the end. The
+last step test-runs the predicate against the last minute of logs before putting it on your
+command line. The builder needs fzf.
+
+Tab never reads the log store itself. A background `complete-me _log-catalog` reads 20 minutes of
+logs at most every six hours and records which subsystems, categories, processes and senders
+appeared, with counts. Set `COMPLETE_ME_NO_LOG_CATALOG=1` to turn it off; subsystems with logging
+preferences installed and running processes are still offered.
+
 ## Live providers
 
 | Command | What Tab offers | Scope and availability |

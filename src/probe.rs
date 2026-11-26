@@ -207,6 +207,11 @@ pub fn gather(name: &str, quick: bool) -> Option<Command> {
         return Some(model);
     }
     let path = which(name)?;
+    if name == "log" && crate::live::macos_log::is_macos_log(&path) {
+        if let Some(model) = crate::live::macos_log::model() {
+            return Some(model);
+        }
+    }
     if name == "tmux" {
         if let Some(model) = crate::live::gather_tmux() {
             return Some(model);

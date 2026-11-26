@@ -20,6 +20,8 @@ mod devices;
 mod git;
 mod git_config;
 pub(crate) mod kube;
+pub(crate) mod macos_log;
+pub(crate) mod log_builder;
 mod network;
 mod projects;
 pub(crate) mod proxmox;
@@ -417,6 +419,7 @@ pub(crate) fn has_provider(tool: &str) -> bool {
             | "task"
             | "proxmox" | "pct" | "qm" | "pvesm" | "vzdump" | "qmrestore" | "zfs" | "zpool" | "zfs-path"
             | "dd" | "hexdump" | "tcpdump" | "tshark" | "wireshark" | "ip" | "route" | "nmap"
+            | "log"
     )
 }
 
@@ -456,6 +459,7 @@ fn dispatch(words: &[String], current: &str, right: &str, fish: bool) -> Rows {
         "docker-compose" => projects::compose(tool, &[], rest, current),
         "gh" => projects::github(rest, current),
         "just" | "task" => projects::tasks(tool, rest, current),
+        "log" if cfg!(target_os = "macos") => macos_log::candidates(words, current),
         _ => {
             let rows = agents::candidates(tool, rest, current);
             if rows.is_empty() && !agents::known(tool) {
@@ -529,6 +533,7 @@ pub fn run(args: &[String]) -> i32 {
     } else {
         (args.value("--line"), args.value("--right").unwrap_or_default())
     };
+    let line_left = line.clone().unwrap_or_default();
     let (words, current, scope, tail) = if let Some(left) = line {
         let line = crate::extras::split_line(&left);
         let tail = if editor {
@@ -542,6 +547,44 @@ pub fn run(args: &[String]) -> i32 {
         let (words, scope) = crate::scope::normalize(args.rest.clone());
         (words, current, scope, right.as_str())
     };
+    if args.has("--fish-predicate") || args.has("--predicate-rows") {
+        // A log predicate is built one clause at a time inside one open quote, so the shell
+        // must not close the quote after a unique match: print ready-to-insert tokens.
+        if scope.blocker("log").is_some() {
+            return 1;
+        }
+        if !macos_log::predicate_slot(&words) {
+            // Right after a predicate that a pick closed (`'subsystem == ' `): reopen it when it
+            // is unfinished, so Tab goes on to the next step.
+            let n = words.len();
+            let closed = n >= 2 && current.is_empty() && macos_log::predicate_slot(&words[..n - 1]) && !macos_log::finished(&words[n - 1]);
+            let tail = line_left.len() - line_left.trim_end().len();
+            if closed && line_left.trim_end().ends_with('\'') {
+                println!("reopen\t{}", tail + 1);
+                return 0;
+            }
+            return 1;
+        }
+        let rows = macos_log::predicate(&current, &words);
+        let open = |v: &str| format!("'{}", v.replace('\\', "\\\\").replace('\'', "\\'"));
+        let mut prefix = rows.first().map(|r| r.0.clone()).unwrap_or_default();
+        for (v, _) in &rows[1..] {
+            while !v.starts_with(&prefix) {
+                prefix.pop();
+            }
+        }
+        if prefix.len() < current.len() {
+            prefix = current.clone();
+        }
+        // The raw token under the cursor (quotes included), so a shell can cut it off.
+        let raw = crate::extras::split_line(&line_left).raw;
+        println!("predicate\t{}", raw.chars().count());
+        println!("{}", open(&prefix));
+        for (v, d) in rows {
+            println!("{}\t{v}\t{d}", open(&v));
+        }
+        return 0;
+    }
     if args.has("--fish-native") && aws_object_slot(&words, &current) {
         return 0;
     }

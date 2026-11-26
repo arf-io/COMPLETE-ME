@@ -200,8 +200,10 @@ _cm_aug() {
     fi
     # Rows arrive rewritten to replace exactly what readline replaces (after an open quote, or
     # after the last COMP_WORDBREAKS character): see bash_word in src/extras.rs.
+    local pred=0
     for line in "${rows[@]:1}"; do
         [[ $line == hist* ]] && recent=1
+        [[ $line == pred$'\t'* ]] && pred=1
         word=${line#*$'\t'}
         word=${word%%$'\t'*}
         [[ -n $word ]] && add+=("$word")
@@ -231,7 +233,7 @@ _cm_aug() {
     fi
     # keep history most-recent-first (bash 4.4+)
     (( recent )) && compopt -o nosort 2>/dev/null
-    if (( ${#COMPREPLY[@]} == 1 )) && [[ ${COMPREPLY[0]} == *[=/:] ]]; then
+    if (( pred )) || { (( ${#COMPREPLY[@]} == 1 )) && [[ ${COMPREPLY[0]} == *[=/:] ]]; }; then
         compopt -o nospace 2>/dev/null
     fi
     return 0
@@ -401,6 +403,24 @@ _cm_insert() {   # insert $1 at the cursor; a % in it marks where the cursor goe
     READLINE_POINT=$(( READLINE_POINT + ${#before} ))
 }
 
+# alt-P: guided macOS log predicate builder (complete-me log-predicate).
+_complete_me_log_builder() {
+    local left=${READLINE_LINE:0:READLINE_POINT} out kind text word
+    out=$(complete-me log-predicate --shell bash --line "$left" </dev/tty) || return 0
+    kind=${out%%$'\t'*} text=${out#*$'\t'}
+    if [[ $kind == replace ]]; then
+        word=${left##*[[:space:]]\'}
+        [[ $word == "$left" ]] && word=${left##*[[:space:]]}
+        left=${left:0:${#left}-${#word}}
+        left=${left%\'}
+        READLINE_LINE="$left$text${READLINE_LINE:READLINE_POINT}"
+        READLINE_POINT=$(( ${#left} + ${#text} ))
+    elif [[ $kind == insert ]]; then
+        READLINE_LINE="$left$text${READLINE_LINE:READLINE_POINT}"
+        READLINE_POINT=$(( ${#left} + ${#text} ))
+    fi
+}
+
 _complete_me_regex_builder() {
     local LC_ALL=C left=${READLINE_LINE:0:READLINE_POINT} word q
     q=$(LC_ALL= complete-me regex build --shell bash --line -- "$left") || return 0
@@ -494,6 +514,7 @@ if [[ -z ${COMPLETE_ME_NO_KEYS-} ]]; then
         bind -m $_cm_m -x '"\ex": _complete_me_explain' 2>/dev/null
         bind -m $_cm_m -x '"\ej": _complete_me_snippet' 2>/dev/null
         bind -m $_cm_m -x '"\eR": _complete_me_recipe_edit' 2>/dev/null
+        bind -m $_cm_m -x '"\eP": _complete_me_log_builder' 2>/dev/null
         # ,snippets on space only where space is a plain space: a magic-space binding is left alone
         if [[ -z ${COMPLETE_ME_NO_ABBRS-} ]] && [[ $(bind -m $_cm_m -p 2>/dev/null | grep -F '" ":') != *magic-space* ]]; then
             bind -m $_cm_m -x '" ": _complete_me_space' 2>/dev/null

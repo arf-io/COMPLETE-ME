@@ -5,7 +5,7 @@
 zmodload zsh/zpty || exit 2
 rt=$1 line=$2
 zpty f fish --no-config -i
-zpty -w f "function fish_prompt; end; function fish_right_prompt; end; set -g fish_greeting ''; set -g complete_me_force 1"
+zpty -w f "function fish_prompt; end; function fish_right_prompt; end; set -g fish_greeting ''; set -g complete_me_force 1; set -gx COMPLETE_ME_NO_FZF 1"
 zpty -w f "source ${(q)rt}"
 zpty -w f "function __cm_dump; for c in (complete -C (commandline | string collect)); printf '@@C\t%s\n' \$c; end; printf '@@BUF%s\t%s\n@@DO%s\n' FER (commandline | string collect) NE; commandline ''; end"
 zpty -w f "bind ctrl-x,ctrl-p __cm_dump 2>/dev/null; or bind \cx\cp __cm_dump; printf '@@RE%s\n' ADY"

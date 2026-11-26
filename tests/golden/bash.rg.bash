@@ -12,7 +12,11 @@ _complete_me_rg() {
     COMPREPLY=()
     if [[ -n $flag ]]; then
         case "$flag_path|$flag" in
+        '|-e') COMPREPLY=();;
+        '|--regexp') COMPREPLY=();;
         '|--dfa-size-limit') COMPREPLY=();;
+        '|-E') COMPREPLY=();;
+        '|--encoding') COMPREPLY=();;
         '|--engine') mapfile -t COMPREPLY < <(compgen -W 'default pcre2 auto' -- "$value");;
         '|-m') COMPREPLY=();;
         '|--max-count') COMPREPLY=();;
@@ -23,7 +27,12 @@ _complete_me_rg() {
         '|-d') COMPREPLY=();;
         '|--max-depth') COMPREPLY=();;
         '|--max-filesize') COMPREPLY=();;
+        '|-t') COMPREPLY=();;
+        '|--type') COMPREPLY=();;
+        '|-T') COMPREPLY=();;
+        '|--type-not') COMPREPLY=();;
         '|--type-add') mapfile -t COMPREPLY < <(compgen -W 'cpp py md' -- "$value");;
+        '|--type-clear') COMPREPLY=();;
         '|-A') COMPREPLY=();;
         '|--after-context') COMPREPLY=();;
         '|-B') COMPREPLY=();;
@@ -32,9 +41,13 @@ _complete_me_rg() {
         '|--colors') mapfile -t COMPREPLY < <(compgen -W 'fg bg' -- "$value");;
         '|-C') COMPREPLY=();;
         '|--context') COMPREPLY=();;
+        '|--context-separator') COMPREPLY=();;
+        '|--field-context-separator') COMPREPLY=();;
+        '|--field-match-separator') COMPREPLY=();;
         '|--hyperlink-format') mapfile -t COMPREPLY < <(compgen -W 'default none cursor file grep' -- "$value");;
         '|-M') COMPREPLY=();;
         '|--max-columns') COMPREPLY=();;
+        '|--path-separator') COMPREPLY=();;
             *) return;;
         esac
         compopt +o default +o bashdefault 2>/dev/null || true

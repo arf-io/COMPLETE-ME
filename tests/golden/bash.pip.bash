@@ -13,6 +13,7 @@ _complete_me_pip() {
     if [[ -n $flag ]]; then
         case "$flag_path|$flag" in
         '|--log') mapfile -t COMPREPLY < <(compgen -f -- "$value"); compopt -o filenames 2>/dev/null || true;;
+        '|--retries') COMPREPLY=();;
         '|--cert') mapfile -t COMPREPLY < <(compgen -f -- "$value"); compopt -o filenames 2>/dev/null || true;;
         '|--client-cert') mapfile -t COMPREPLY < <(compgen -f -- "$value"); compopt -o filenames 2>/dev/null || true;;
         '|--cache-dir') mapfile -t COMPREPLY < <(compgen -d -- "$value"); compopt -o filenames 2>/dev/null || true;;

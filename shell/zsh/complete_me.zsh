@@ -106,9 +106,9 @@ _complete_me_extras() {
         in_word=1
         mode=${mode%-in-word}
     fi
-    local -A label=(regex 'regex building blocks' find 'find' ssh 'ssh options' live 'live values' clip 'from the clipboard'
+    local -A label=(regex 'regex building blocks' pred 'log predicate' find 'find' ssh 'ssh options' live 'live values' clip 'from the clipboard'
         hist 'used here before' histopt 'given to this option before')
-    local -a groups=(regex find ssh live clip histopt hist)
+    local -a groups=(regex pred find ssh live clip histopt hist)
     local added=0
     for g in $groups; do
         local -a ws=() ds=()
@@ -117,6 +117,10 @@ _complete_me_extras() {
             w=${row#*$'\t'}; d=${w#*$'\t'}; w=${w%%$'\t'*}
             # inside an open quote zsh does the quoting: hand it the bare pattern
             [[ -n $compstate[quote] && ( $g == regex || $g == find ) ]] && w=${(Q)w}
+            # a predicate keeps its inner "…": drop only the outer single quotes
+            if [[ -n $compstate[quote] && $g == pred ]]; then
+                w=${w#\'}; w=${w%\'}; w=${w//\'\\\'\'/\'}
+            fi
             ws+=("$w")
             if [[ -n $d ]]; then printf -v d '%-28s  -- %s' "$w" "$d"; ds+=("$d"); else ds+=("$w"); fi
         done
@@ -124,7 +128,7 @@ _complete_me_extras() {
         # history keeps its most-recent-first order (-V); regex and find words arrive quoted (-Q)
         local -a opts=(-U -l -X "%B${label[$g]}%b" -d ds)
         if [[ $g == hist* ]]; then opts+=(-V "cm-$g"); else opts+=(-J "cm-$g"); fi
-        [[ ( $g == regex || $g == find ) && -z $compstate[quote] ]] && opts+=(-Q)
+        [[ ( $g == regex || $g == pred || $g == find ) && -z $compstate[quote] ]] && opts+=(-Q)
         if (( in_word )); then
             opts+=(-S '')
         elif [[ $g == ssh || $g == live ]]; then
@@ -257,6 +261,23 @@ _cm_insert() {   # insert $1 at the cursor; a % in it marks where the cursor goe
     fi
 }
 
+# alt-P: guided macOS log predicate builder (complete-me log-predicate).
+_complete_me_log_builder() {
+    local out kind text word
+    zle -I
+    out=$(complete-me log-predicate --shell zsh --line "$LBUFFER" </dev/tty) || { zle reset-prompt; return 0 }
+    kind=${out%%$'\t'*} text=${out#*$'\t'}
+    if [[ $kind == replace ]]; then
+        word=${LBUFFER##*[[:space:]]\'}
+        [[ $word == $LBUFFER ]] && word=${LBUFFER##*[[:space:]]}
+        LBUFFER="${LBUFFER%$word}"
+        LBUFFER="${LBUFFER%\'}$text"
+    elif [[ $kind == insert ]]; then
+        LBUFFER+=$text
+    fi
+    zle reset-prompt
+}
+
 _complete_me_regex_builder() {
     local q word
     zle -I
@@ -344,6 +365,7 @@ _complete_me_space() {
 if [[ -z ${COMPLETE_ME_NO_KEYS-} ]]; then
     setopt COMPLETE_IN_WORD
     zle -N _complete_me_regex_builder
+    zle -N _complete_me_log_builder
     zle -N _complete_me_explain
     zle -N _complete_me_snippet
     zle -N _complete_me_recipe_edit
@@ -352,6 +374,7 @@ if [[ -z ${COMPLETE_ME_NO_KEYS-} ]]; then
         bindkey -M $_cm_m '^[x' _complete_me_explain
         bindkey -M $_cm_m '^[j' _complete_me_snippet
         bindkey -M $_cm_m '^[R' _complete_me_recipe_edit
+        bindkey -M $_cm_m '^[P' _complete_me_log_builder
     done
     if [[ -z ${COMPLETE_ME_NO_ABBRS-} ]]; then
         zle -N _complete_me_space

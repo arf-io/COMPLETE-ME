@@ -28,6 +28,10 @@ fn diff(want: &str, got: &str) -> Option<String> {
 }
 
 fn check(results: &mut Vec<String>, label: &str, want: &str, got: &str) {
+    if std::env::var_os("COMPLETE_ME_UPDATE_RENDER_GOLDENS").is_some() && label.starts_with("parse.") || label.starts_with("script.") && std::env::var_os("COMPLETE_ME_UPDATE_RENDER_GOLDENS").is_some() {
+        std::fs::write(Path::new("tests/golden").join(format!("{label}.txt")), got).unwrap();
+        return;
+    }
     if let Some(d) = diff(want, got) {
         results.push(format!("{label}: {d}"));
     }

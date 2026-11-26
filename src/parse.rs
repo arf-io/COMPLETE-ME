@@ -248,16 +248,26 @@ pub fn infer_kind(opt: &Opt) -> String {
         return "enum".into();
     }
     let Some(arg) = &opt.arg else { return String::new() };
-    let a = strip_chars(arg, "<>[]=.").replace('-', "_").to_lowercase();
-    let kinds: [(&str, &fancy_regex::Regex); 8] = [
+    let mut a = strip_chars(arg, "<>[]=.").replace('-', "_").to_lowercase();
+    // Generic type placeholders (cobra's `string`, clap's `<VALUE>`) say nothing about the slot:
+    // the option's own name does (`--config string` is a path, `--format string` is not).
+    if matches!(a.as_str(), "string" | "str" | "strings" | "value" | "val" | "values" | "arg" | "args" | "param" | "x" | "s" | "stringarray" | "stringslice") {
+        match opt.longs.first() {
+            Some(long) => a = long.replace('-', "_").to_lowercase(),
+            None => return String::new(),
+        }
+    }
+    let kinds: [(&str, &fancy_regex::Regex); 9] = [
         ("dir", re!(r"\b(dir|directory|dirs|directories|folder)\b")),
-        ("file", re!(r"\b(file|files|filename|path|paths|manifest|config|output|input|socket|log_file|script)\b|_file\b|\.\w+$")),
+        ("file", re!(r"\b(file|files|filename|path|paths|pathname|manifest|config|cfg|conf|output|outfile|input|infile|socket|log_file|logfile|script|archive|tarball|image|keychain|plist|bundle|pkg|dmg|iso|cert|certificate|pem|db|database|src|source|dest|destination|binary|executable|library_path|dylib|json|yaml|yml|toml|xml|csv|zip)\b|_file\b|_path\b|\.\w+$")),
         ("user", re!(r"\b(user|username|login)\b")),
         ("group", re!(r"\bgroup\b")),
         ("host", re!(r"\b(host|hostname|address|addr)\b")),
         ("pid", re!(r"\bpid\b")),
         ("command", re!(r"\b(command|cmd|program)\b")),
-        ("number", re!(r"\b(n|num|number|int|count|size|seconds|secs|ms|port|level|depth|bytes|lines|jobs|width)\b")),
+        ("number", re!(r"\b(n|num|number|int|integer|count|size|seconds|secs|ms|port|depth|bytes|lines|jobs|width|height|limit|timeout|retries|threads)\b")),
+        // Words that name a value, never a path: these slots offer no files.
+        ("text", re!(r"\b(name|id|uuid|udid|url|uri|text|pattern|regex|regexp|expr|expression|predicate|filter|query|format|fmt|template_string|time|date|duration|mode|level|type|style|color|colour|when|label|tag|message|msg|title|version|branch|ref|commit|email|token|password|passphrase|key_id|sender|subsystem|category|domain|service|signal|sig|lang|locale|encoding|charset|algorithm|cipher|hash|method|prefix|suffix|separator|delimiter|delim)\b")),
     ];
     for (k, r) in kinds {
         if is_match(r, &a) {

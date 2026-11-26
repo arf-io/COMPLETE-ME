@@ -14,6 +14,7 @@ _complete_me_zerotier_cli() {
         case "$flag_path|$flag" in
         '|-D') mapfile -t COMPREPLY < <(compgen -f -- "$value"); compopt -o filenames 2>/dev/null || true;;
         '|-p') COMPREPLY=();;
+        '|-T') COMPREPLY=();;
             *) return;;
         esac
         compopt +o default +o bashdefault 2>/dev/null || true

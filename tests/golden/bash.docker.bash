@@ -12,6 +12,7 @@ _complete_me_docker() {
     COMPREPLY=()
     if [[ -n $flag ]]; then
         case "$flag_path|$flag" in
+        '|--config') mapfile -t COMPREPLY < <(compgen -f -- "$value"); compopt -o filenames 2>/dev/null || true;;
         '|-l') mapfile -t COMPREPLY < <(compgen -W 'debug info warn error fatal' -- "$value");;
         '|--log-level') mapfile -t COMPREPLY < <(compgen -W 'debug info warn error fatal' -- "$value");;
             *) return;;

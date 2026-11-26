@@ -310,9 +310,59 @@ function __complete_me_effective_cmd
     printf '%s\n' $eff[2]
 end
 
+# macOS log predicates are built clause by clause inside one open quote. Tab extends what is
+# certain without closing the quote; choices go to fish's own pager, with explanations. A pick
+# from the pager closes the quote, so the next Tab on an unfinished predicate reopens it.
+# alt-P opens the guided builder (complete-me log-predicate).
+function __complete_me_log_predicate
+    set -l left (commandline -pc | string collect)
+    set -l rows (printf '%s\0\0' "$left" | command complete-me live --editor-input --fish-predicate 2>/dev/null)
+    if string match -q 'reopen*' -- "$rows[1]"
+        set -l n (string split \t -- $rows[1])[2]
+        set -l buf (commandline | string collect)
+        set -l c (commandline -C)
+        commandline -r -- (string sub -l (math $c - $n) -- "$buf")(string sub -s (math $c + 1) -- "$buf")
+        commandline -C (math $c - $n)
+        __complete_me_log_predicate
+        return 0
+    end
+    string match -q 'predicate*' -- "$rows[1]"; or return 1
+    set -l prefix $rows[2]
+    set -l rows $rows[3..]
+    set -l token (commandline -ct | string collect)
+    switch (count $rows)
+        case 0
+            return 0
+        case 1
+            commandline -t -- (string split -m1 \t -- $rows[1])[1]
+            return 0
+    end
+    if test (string length -- "$prefix") -gt (math (string length -- "$token") + 1)
+        commandline -t -- $prefix
+        return 0
+    end
+    # Open the quote, then let fish's pager show the choices with their explanations.
+    string match -q "'*" -- "$token"; or commandline -t -- $prefix
+    commandline -f complete
+    return 0
+end
+
+function __complete_me_log_builder -d 'complete-me: guided macOS log predicate builder'
+    set -l out (command complete-me log-predicate --shell fish --line (commandline -pc | string collect) </dev/tty | string split -m1 \t)
+    if test "$out[1]" = replace
+        commandline -t -- $out[2]
+    else if test "$out[1]" = insert
+        commandline -i -- $out[2]
+    end
+    commandline -f repaint
+end
+
 function __complete_me_tab -d 'complete-me: generate completions on the first TAB, then complete'
     __complete_me_calc_tab; and return
     set -l cmd (__complete_me_effective_cmd)
+    if test "$cmd" = log
+        __complete_me_log_predicate; and return
+    end
     if set -q cmd[1]; and __complete_me_wants $cmd
         complete-me gen --quick --quiet -- $cmd 2>/dev/null
         if test -e $__complete_me_gen/$cmd.fish
@@ -522,7 +572,7 @@ function __complete_me_live
     printf '%s\0\0' "$left" | command complete-me live --editor-input --fish-native $argv
 end
 
-for __cm_c in tmux docker-compose gh just task zerotier-cli git pct qm pvesm vzdump qmrestore zfs zpool aws vultr-cli hf huggingface-cli codex claude gemini agy hermes fx cline opencode aider cursor-agent copilot droid qwen goose amp pi dd tcpdump tshark wireshark ip route nmap kubectl systemctl journalctl npm pnpm yarn bun brew
+for __cm_c in log tmux docker-compose gh just task zerotier-cli git pct qm pvesm vzdump qmrestore zfs zpool aws vultr-cli hf huggingface-cli codex claude gemini agy hermes fx cline opencode aider cursor-agent copilot droid qwen goose amp pi dd tcpdump tshark wireshark ip route nmap kubectl systemctl journalctl npm pnpm yarn bun brew
     complete -c $__cm_c -k -a '(__complete_me_live)'
 end
 set -e __cm_c
@@ -1043,6 +1093,7 @@ function __complete_me_bind -d 'complete-me: install key bindings'
         bind -M $mode alt-x __complete_me_explain 2>/dev/null
         bind -M $mode alt-j __complete_me_snippet 2>/dev/null
         bind -M $mode alt-R __complete_me_recipe_edit 2>/dev/null
+        bind -M $mode alt-P __complete_me_log_builder 2>/dev/null
         bind -M $mode enter __complete_me_enter 2>/dev/null
     end
 end
