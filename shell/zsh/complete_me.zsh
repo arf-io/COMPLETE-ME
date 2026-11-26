@@ -375,6 +375,7 @@ if [[ -z ${COMPLETE_ME_NO_KEYS-} ]]; then
         bindkey -M $_cm_m '^[j' _complete_me_snippet
         bindkey -M $_cm_m '^[R' _complete_me_recipe_edit
         bindkey -M $_cm_m '^[P' _complete_me_log_builder
+        bindkey -M $_cm_m '^[^P' _complete_me_log_builder
     done
     if [[ -z ${COMPLETE_ME_NO_ABBRS-} ]]; then
         zle -N _complete_me_space

@@ -30,7 +30,6 @@ _complete_me_claude() {
         '|--plugin-url') COMPREPLY=();;
         '|--prompt-suggestions') mapfile -t COMPREPLY < <(compgen -W 'true false 1 0 yes no on off' -- "$value");;
         '|--remote-control') COMPREPLY=();;
-        '|--remote-control-session-name-prefix') COMPREPLY=();;
         '|--session-id') COMPREPLY=();;
         '|--system-prompt-snapshot') mapfile -t COMPREPLY < <(compgen -W 'on off' -- "$value");;
         '|-w') COMPREPLY=();;

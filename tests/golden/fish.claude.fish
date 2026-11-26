@@ -73,7 +73,7 @@ complete -c claude -n '__complete_me_at claude_f1dda2' -s 'p' -l 'print' -d 'Pri
 function __cm_v_claude_f1dda2_7; printf '%s\t%s\n' 'true' '' 'false' '' '1' '' '0' '' 'yes' '' 'no' '' 'on' '' 'off' ''; end
 complete -c claude -n '__complete_me_at claude_f1dda2' -l 'prompt-suggestions' -d 'Enable prompt suggestions ‹true|false|1|0|yes|no|…›' -x -a '(__cm_v_claude_f1dda2_7)'
 complete -c claude -n '__complete_me_at claude_f1dda2' -l 'remote-control' -d 'Start an interactive session with Remote Control enabled (optionally named) ‹name›' -x -a '(__complete_me_hist_optvals claude --remote-control)'
-complete -c claude -n '__complete_me_at claude_f1dda2' -l 'remote-control-session-name-prefix' -d 'Prefix for auto-generated Remote Control session names (default: hostname) ‹prefix›' -x -a '(__complete_me_hist_optvals claude --remote-control-session-name-prefix)'
+complete -c claude -n '__complete_me_at claude_f1dda2' -l 'remote-control-session-name-prefix' -d 'Prefix for auto-generated Remote Control session names (default: hostname) ‹prefix›' -r -a '(__complete_me_hist_optvals claude --remote-control-session-name-prefix)'
 complete -c claude -n '__complete_me_at claude_f1dda2' -l 'replay-user-messages' -d 'Re-emit user messages from stdin back on stdout for acknowledgment (only works with…'
 complete -c claude -n '__complete_me_at claude_f1dda2' -l 'restricted' -d 'Restricted mode: removes the built-in tools that run commands or code (Bash, PowerShell…'
 complete -c claude -n '__complete_me_at claude_f1dda2' -s 'r' -l 'resume' -d 'Resume a conversation by session ID or name, or open interactive picker with optional… ‹value›' -r -a '(__complete_me_hist_optvals claude -r)'

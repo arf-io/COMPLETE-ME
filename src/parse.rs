@@ -267,7 +267,7 @@ pub fn infer_kind(opt: &Opt) -> String {
         ("command", re!(r"\b(command|cmd|program)\b")),
         ("number", re!(r"\b(n|num|number|int|integer|count|size|seconds|secs|ms|port|depth|bytes|lines|jobs|width|height|limit|timeout|retries|threads)\b")),
         // Words that name a value, never a path: these slots offer no files.
-        ("text", re!(r"\b(name|id|uuid|udid|url|uri|text|pattern|regex|regexp|expr|expression|predicate|filter|query|format|fmt|template_string|time|date|duration|mode|level|type|style|color|colour|when|label|tag|message|msg|title|version|branch|ref|commit|email|token|password|passphrase|key_id|sender|subsystem|category|domain|service|signal|sig|lang|locale|encoding|charset|algorithm|cipher|hash|method|prefix|suffix|separator|delimiter|delim)\b")),
+        ("text", re!(r"\b(name|id|uuid|udid|url|uri|text|pattern|regex|regexp|expr|expression|predicate|filter|query|format|fmt|template_string|time|date|duration|mode|level|type|style|color|colour|when|label|tag|message|msg|title|version|branch|ref|commit|email|token|password|passphrase|key_id|sender|subsystem|category|domain|service|signal|sig|lang|locale|encoding|charset|algorithm|cipher|hash|method|suffix|separator|delimiter|delim)\b")),
     ];
     for (k, r) in kinds {
         if is_match(r, &a) {

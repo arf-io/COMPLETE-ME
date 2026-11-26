@@ -515,6 +515,7 @@ if [[ -z ${COMPLETE_ME_NO_KEYS-} ]]; then
         bind -m $_cm_m -x '"\ej": _complete_me_snippet' 2>/dev/null
         bind -m $_cm_m -x '"\eR": _complete_me_recipe_edit' 2>/dev/null
         bind -m $_cm_m -x '"\eP": _complete_me_log_builder' 2>/dev/null
+        bind -m $_cm_m -x '"\e\C-p": _complete_me_log_builder' 2>/dev/null
         # ,snippets on space only where space is a plain space: a magic-space binding is left alone
         if [[ -z ${COMPLETE_ME_NO_ABBRS-} ]] && [[ $(bind -m $_cm_m -p 2>/dev/null | grep -F '" ":') != *magic-space* ]]; then
             bind -m $_cm_m -x '" ": _complete_me_space' 2>/dev/null

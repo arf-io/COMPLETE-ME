@@ -1093,6 +1093,9 @@ function __complete_me_bind -d 'complete-me: install key bindings'
         bind -M $mode alt-x __complete_me_explain 2>/dev/null
         bind -M $mode alt-j __complete_me_snippet 2>/dev/null
         bind -M $mode alt-R __complete_me_recipe_edit 2>/dev/null
+        # ctrl-alt-p always arrives; alt-P only where the terminal reports it unambiguously
+        # (ESC P alone also starts a terminal control string).
+        bind -M $mode ctrl-alt-p __complete_me_log_builder 2>/dev/null
         bind -M $mode alt-P __complete_me_log_builder 2>/dev/null
         bind -M $mode enter __complete_me_enter 2>/dev/null
     end

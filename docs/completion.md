@@ -95,8 +95,9 @@ field's type. Then the values for that field:
 Last comes `AND`, `OR`, `AND NOT` or `)`. Shorthand (`s=com.apple.xpc and type=error`) and
 aliases from `~/.logrc` also complete. In fish, choices appear in fish's pager with their
 explanations. Picking one closes the quote, and the next Tab reopens an unfinished predicate.
+In zsh, Tab completes the first word of a predicate; for later clauses inside the quote, use the builder.
 
-Alt+Shift+P opens the guided builder, also available as `complete-me log-predicate`. It walks
+Ctrl+Alt+P (or Alt+Shift+P where the terminal reports it, as Ghostty and kitty do) opens the guided builder, also available as `complete-me log-predicate`. It walks
 through four steps: field › comparison › value › next. Each step is a searchable list with
 explanations. `IN` marks several values with Tab, and `BETWEEN` asks for the start, then the end. The
 last step test-runs the predicate against the last minute of logs before putting it on your

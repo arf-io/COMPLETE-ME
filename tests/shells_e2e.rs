@@ -2079,6 +2079,9 @@ esac
 /// wrapped command's completion: real interactive fish and bash in a pty, and zsh's completion system.
 #[test]
 fn wrappers_and_separators_reach_the_wrapped_command_on_the_first_tab() {
+    if !have("zsh") {
+        return; // the pty harnesses run under zsh's zpty
+    }
     let e = Env::new("wrappers");
     e.executable("wrapdemo", "case \"$1\" in\n  alpha) echo a ;;\n  beta) echo b ;;\nesac");
     let gen = e.tmp.join("cache/complete-me");
@@ -2106,7 +2109,11 @@ fn wrappers_and_separators_reach_the_wrapped_command_on_the_first_tab() {
         let out = pty("bash", line);
         assert!(out.contains("wrapdemo alpha"), "bash {line:?}: {out}");
     }
-    for line in ["sudo -u root wrapdemo a", "arch -arm64 wrapdemo a", "echo x | xcrun wrapdemo a"] {
+    let mut zsh_lines = vec!["sudo -u root wrapdemo a", "true && nice -n 5 wrapdemo a"];
+    if cfg!(target_os = "macos") {
+        zsh_lines.extend(["arch -arm64 wrapdemo a", "echo x | xcrun wrapdemo a"]);
+    }
+    for line in zsh_lines {
         fresh();
         let got = e.zsh(line, None);
         assert!(got.iter().any(|(_, w)| w == "alpha"), "zsh {line:?}: {got:?}");
