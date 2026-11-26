@@ -77,6 +77,7 @@ pub fn main(args: &[String]) -> i32 {
         "_resolve" => context::run(rest),
         "_fish-edit" => cursor::fish_edit(rest),
         "_bash-edit" => extras::bash_edit(rest),
+        "_effective" => cmdline::run(rest),
         "clip" => extras::run_clip(rest),
         other => {
             eprintln!("complete-me: unknown command {other:?}\n\n{USAGE}");

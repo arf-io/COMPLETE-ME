@@ -84,8 +84,84 @@ _cm_wrap() {
     return 0
 }
 
+# ---------------------------------------------------------------- wrappers: sudo, env, nice, timeout …
+
+# Wrappers that run the command after their own options (complete-me _effective --wrappers).
+declare -gA _cm_wrappers 2>/dev/null || declare -A _cm_wrappers
+for _cm_c in sudo doas pkexec env genv nice gnice nohup gnohup setsid unbuffer ccache caffeinate-run rlwrap \
+    entr torsocks time gtime timeout gtimeout caffeinate xargs gxargs command exec builtin arch sandbox-exec \
+    taskpolicy stdbuf gstdbuf watch chroot gchroot flock ionice xcrun dtruss strace ltrace proxychains proxychains4; do
+    _cm_wrappers[$_cm_c]=1
+done
+
+# Complete COMP_WORDS from the word that starts at char OFFSET of COMP_LINE, as if the line
+# began there: `sudo -u root log s` completes `log s`.
+_cm_offset() {
+    local off=$1 i n=-1 pos=0 rest pre w
+    for ((i = 0; i <= COMP_CWORD; i++)); do
+        w=${COMP_WORDS[i]}
+        rest=${COMP_LINE:pos}
+        if [[ -n $w ]]; then
+            pre=${rest%%"$w"*}
+        else
+            pre=${rest%%[![:space:]]*}
+        fi
+        (( pos + ${#pre} >= off )) && { n=$i; break; }
+        pos=$((pos + ${#pre} + ${#w}))
+    done
+    (( n > 0 )) || return 1
+    COMP_LINE=${COMP_LINE:off}
+    COMP_POINT=$((COMP_POINT - off))
+    COMP_WORDS=("${COMP_WORDS[@]:n}")
+    COMP_CWORD=$((COMP_CWORD - n))
+    local cmd=${COMP_WORDS[0]} spec fn try
+    for try in 1 2 3; do
+        spec=$(complete -p "$cmd" 2>/dev/null || complete -p "${cmd##*/}" 2>/dev/null) && break
+        _complete_me_loader "$cmd" "${COMP_WORDS[COMP_CWORD]}" "${COMP_WORDS[COMP_CWORD-1]}"
+        [[ $? == 124 ]] || break
+    done
+    if [[ $spec =~ -F\ ([^ ]+) ]]; then
+        fn=${BASH_REMATCH[1]}
+        local o
+        for o in filenames nospace dirnames default bashdefault plusdirs noquote; do
+            [[ $spec == *"-o $o"* ]] && compopt -o "$o" 2>/dev/null
+        done
+        COMPREPLY=()
+        "$fn" "$cmd" "${COMP_WORDS[COMP_CWORD]-}" "${COMP_WORDS[COMP_CWORD-1]-}"
+        if [[ $? == 124 ]]; then
+            spec=$(complete -p "${cmd##*/}" 2>/dev/null)
+            [[ $spec =~ -F\ ([^ ]+) ]] && { COMPREPLY=(); "${BASH_REMATCH[1]}" "$cmd" "${COMP_WORDS[COMP_CWORD]-}" "${COMP_WORDS[COMP_CWORD-1]-}"; }
+        fi
+    else
+        compopt -o default 2>/dev/null
+        mapfile -t COMPREPLY < <(compgen -f -- "${COMP_WORDS[COMP_CWORD]-}")
+    fi
+    return 0
+}
+
+# On a wrapper's line, hand the arguments to the wrapped command. Returns 1 when the cursor is
+# in the wrapper's own options, so the wrapper's completion handles them.
+_cm_wrapped() {
+    local left=${COMP_LINE:0:COMP_POINT} eff
+    eff=$(command complete-me _effective --line "$left" 2>/dev/null) || return 1
+    local kind=${eff%%$'\t'*} rest=${eff#*$'\t'}
+    case $kind in
+        args)
+            _cm_offset "${rest##*$'\t'}"
+            ;;
+        command)
+            COMPREPLY=()
+            mapfile -t COMPREPLY < <(compgen -c -- "${COMP_WORDS[COMP_CWORD]-}" | sort -u)
+            ;;
+        *) return 1 ;;
+    esac
+}
+
 _cm_aug() {
     local cmd=${1##*/} orig=${_cm_orig[${1##*/}]-} rc=0
+    if [[ -n ${_cm_wrappers[$cmd]-} ]] && _cm_wrapped; then
+        return 0
+    fi
     local left=${COMP_LINE:0:COMP_POINT} cur=${COMP_WORDS[COMP_CWORD]-} out recent=0
     local right=${COMP_LINE:COMP_POINT}
     local -a flags=(--shell bash --breaks "$COMP_WORDBREAKS" --editor-input)
@@ -177,6 +253,12 @@ for _cm_c in "${_cm_extra_cmds[@]}"; do
             complete -o bashdefault -o default -F _cm_aug "$_cm_c"
         fi
     fi
+done
+unset _cm_c
+# Wrapper completions loaded before this file (bash-completion's sudo, env …) run through
+# _cm_aug too, so the wrapped command's completion is generated and loaded on the first Tab.
+for _cm_c in "${!_cm_wrappers[@]}"; do
+    complete -p "$_cm_c" >/dev/null 2>&1 && _cm_wrap "$_cm_c"
 done
 unset _cm_c
 if complete -p complete-me >/dev/null 2>&1; then
@@ -275,12 +357,24 @@ _complete_me_pregen() {
     n=${h%%[^ 0-9]*}
     [[ $n == "$_cm_last_hist" ]] && return 0
     _cm_last_hist=$n
-    read -r _ cmd _ <<<"$h"
+    local line first
+    line=${h#"${h%%[^ 0-9]*}"}
+    read -r first _ <<<"$line"
+    local -a cmds=("$first")
+    # Pipelines, lists and wrappers: learn every command on the line (sudo log show | rg x).
+    if [[ $line == *[\|\;\&\(\)\`\{]* || -n ${_cm_wrappers[${first##*/}]-} || $first == [A-Za-z_]*=* ]]; then
+        mapfile -t cmds < <(command complete-me _effective --all --line "$line" 2>/dev/null)
+    fi
+    for cmd in "${cmds[@]}"; do
+        _cm_pregen_one "$cmd"
+    done
+}
+_cm_pregen_one() {
+    local cmd=$1 d
     [[ $cmd =~ ^[A-Za-z0-9_][A-Za-z0-9_.+-]*$ ]] || return 0
     [[ -e $_cm_cache/$cmd ]] && return 0
     complete -p "$cmd" >/dev/null 2>&1 && return 0
     type -P "$cmd" >/dev/null 2>&1 || return 0
-    local d
     for d in "${BASH_COMPLETION_USER_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/bash-completion}/completions" \
         /usr/share/bash-completion/completions /usr/local/share/bash-completion/completions \
         /opt/homebrew/share/bash-completion/completions /etc/bash_completion.d; do

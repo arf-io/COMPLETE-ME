@@ -13,6 +13,7 @@ pub mod aliases;
 pub mod snippets;
 pub mod bashfish;
 pub mod extras;
+pub mod cmdline;
 pub mod live;
 mod context;
 mod scope;

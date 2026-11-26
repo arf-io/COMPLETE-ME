@@ -287,14 +287,37 @@ function __complete_me_calc_tab
     return 0
 end
 
+# Wrappers that run the command after their own options (complete-me _effective --wrappers),
+# and keywords that start a command. Kept literal: shell startup must not fork.
+set -g __complete_me_wrappers sudo doas pkexec env genv nice gnice nohup gnohup setsid unbuffer ccache \
+    caffeinate-run rlwrap entr torsocks time gtime timeout gtimeout caffeinate xargs gxargs command exec builtin \
+    noglob nocorrect arch sandbox-exec taskpolicy stdbuf gstdbuf watch chroot gchroot flock ionice xcrun dtruss \
+    strace ltrace proxychains proxychains4
+set -g __complete_me_keywords '!' if then elif else do while until and or not begin '{' time
+
+# The command whose arguments the cursor is in, through wrappers (sudo -u root CMD …),
+# keywords and assignments. Fish's -p already stops at |, ;, &&, ||, & and ( for us.
+function __complete_me_effective_cmd
+    set -l toks (commandline -pc --tokens-raw)
+    set -q toks[1]; or return 1
+    set -l first (path basename -- $toks[1])
+    if not contains -- $first $__complete_me_wrappers $__complete_me_keywords; and not string match -qr '^[A-Za-z_][A-Za-z0-9_]*=' -- $toks[1]
+        printf '%s\n' $toks[1]
+        return 0
+    end
+    set -l eff (command complete-me _effective --line (commandline -pc | string collect) 2>/dev/null | string split \t)
+    test "$eff[1]" = args; or return 1
+    printf '%s\n' $eff[2]
+end
+
 function __complete_me_tab -d 'complete-me: generate completions on the first TAB, then complete'
     __complete_me_calc_tab; and return
-    set -l toks (commandline -pc --tokens-raw)[1]
-    if set -q toks[1]; and __complete_me_wants $toks[1]
-        complete-me gen --quick --quiet -- $toks[1] 2>/dev/null
-        if test -e $__complete_me_gen/$toks[1].fish
-            source $__complete_me_gen/$toks[1].fish
-            command complete-me gen --quiet -- $toks[1] &>/dev/null &
+    set -l cmd (__complete_me_effective_cmd)
+    if set -q cmd[1]; and __complete_me_wants $cmd
+        complete-me gen --quick --quiet -- $cmd 2>/dev/null
+        if test -e $__complete_me_gen/$cmd.fish
+            source $__complete_me_gen/$cmd.fish
+            command complete-me gen --quiet -- $cmd &>/dev/null &
             disown 2>/dev/null
         end
     end
@@ -302,12 +325,47 @@ function __complete_me_tab -d 'complete-me: generate completions on the first TA
 end
 
 function __complete_me_postexec --on-event fish_postexec -d 'complete-me: pre-generate for commands you run'
-    set -l cmd (string split -f1 ' ' -- (string trim -- $argv[1]))
-    test -n "$cmd"; or return
-    __complete_me_wants $cmd; or return
-    command complete-me gen --quiet -- $cmd &>/dev/null &
-    disown 2>/dev/null
+    set -l line (string trim -- $argv[1])
+    test -n "$line"; or return
+    set -l cmds (string split -f1 ' ' -- $line)
+    # Pipelines, lists and wrappers: learn every command on the line (sudo log show | rg x).
+    if string match -qr '[|;&()`{]|\$\(' -- $line; or contains -- (path basename -- $cmds[1]) $__complete_me_wrappers $__complete_me_keywords; or string match -qr '^[A-Za-z_][A-Za-z0-9_]*=' -- $cmds[1]
+        set cmds (command complete-me _effective --all --line "$line" 2>/dev/null)
+    end
+    for cmd in $cmds
+        __complete_me_wants $cmd; or continue
+        command complete-me gen --quiet -- $cmd &>/dev/null &
+        disown 2>/dev/null
+    end
 end
+
+# Wrappers whose fish completion does not hand the rest of the line to the wrapped command.
+function __complete_me_wrapped_state
+    set -l left (commandline -pc | string collect)
+    if test "$left" != "$__cm_wrapped_left"
+        set -g __cm_wrapped_left $left
+        set -g __cm_wrapped (command complete-me _effective --line "$left" 2>/dev/null | string split \t)
+    end
+    contains -- "$__cm_wrapped[1]" args command
+end
+
+function __complete_me_wrapped_cands
+    __complete_me_wrapped_state; or return
+    set -l left (commandline -pc | string collect)
+    switch $__cm_wrapped[1]
+        case args
+            complete -C (string sub -s (math $__cm_wrapped[3] + 1) -- "$left")
+        case command
+            set -l word (string sub -s (math $__cm_wrapped[2] + 1) -- "$left")
+            complete -C "$word"
+    end
+end
+
+for __cm_w in pkexec gnohup nohup gnice gtime timeout gtimeout arch sandbox-exec taskpolicy stdbuf gstdbuf chroot \
+        gchroot flock xcrun dtruss ionice ccache rlwrap torsocks proxychains proxychains4
+    complete -c $__cm_w -n __complete_me_wrapped_state -f -a '(__complete_me_wrapped_cands)'
+end
+set -e __cm_w
 
 # ---------------------------------------------------------------- regex
 

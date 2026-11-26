@@ -24,6 +24,43 @@ Generated files in an existing cache can be refreshed with `complete-me gen --fo
 Use `complete-me show --json COMMAND` to inspect the model. Bash uses native Readline candidates.
 Its standard completion menu lists candidate values. Fish and zsh can also show descriptions.
 
+## Wrappers, pipelines and lists
+
+Tab completes the command that the cursor's arguments belong to. A line can start with a
+wrapper, a keyword or variable assignments. It can also follow `|`, `|&`, `&&`, `||`, `;`, `&`,
+`(`, `$(` or a backtick. The `&` in a redirection such as `2>&1` or `&>` does not start a new command.
+
+```text
+sudo -u root log s<Tab>            log's subcommands
+true && sudo -C 5 nmap -s<Tab>     nmap's scan types
+make 2>&1 | timeout 30 rg --ty<Tab>
+env FOO=1 nice -n 5 arch -arm64 log show --st<Tab>
+```
+
+COMPLETE-ME knows each wrapper's options that take a value, so it skips `-u root`, `-C 5`,
+`-n 5` and `--user=root`. It also skips the operands that come before the command, such as
+`timeout`'s duration and `chroot`'s new root. Supported wrappers:
+
+- **Privilege:** `sudo`, `doas`, `pkexec`
+- **Environment and priority:** `env`, `nice`, `nohup`, `setsid`, `ionice`
+- **Timing and power:** `time`, `timeout`, `caffeinate`
+- **Running commands from input or on change:** `xargs`, `watch`, `entr`
+- **Builtins:** `command`, `exec`, `builtin`, `noglob`
+- **macOS:** `arch`, `sandbox-exec`, `taskpolicy`, `xcrun`, `dtruss`
+- **I/O and process control:** `stdbuf`, `chroot`, `flock`, `unbuffer`, `rlwrap`
+- **Tracing and proxies:** `strace`, `ltrace`, `torsocks`, `proxychains`
+- **GNU `g`-prefixed variants**
+
+The first Tab on `sudo CMD` generates CMD's completion when CMD has none. Commands you run are
+learned the same way, so `sudo defaults read | plutil -p -` teaches every command on the line.
+Shell-native wrapper completions keep their own options: `sudo -<Tab>` still lists sudo's flags.
+`complete-me _effective --line 'LINE'` prints the command Tab would complete.
+
+Live values that depend on who runs the command, such as Docker, Kubernetes or GitHub, are not
+looked up after `sudo` or `doas`. Root's daemon, context or login can differ from yours.
+System-wide local inventories still are: `log` predicates, `dd` devices, network interfaces,
+ZFS pools and `launchctl` services.
+
 ## Live providers
 
 | Command | What Tab offers | Scope and availability |

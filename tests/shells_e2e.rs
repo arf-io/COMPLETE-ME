@@ -2074,3 +2074,41 @@ esac
     assert!(e.live("s3://example-bucket/logs/", &["env", "AWS_CONFIG_FILE=./project.ini", "aws", "s3", "ls"]).is_empty());
     assert_eq!(std::fs::read(e.tmp.join("s3.calls")).unwrap(), before);
 }
+
+/// The first Tab after a wrapper (sudo, timeout, arch, …) or a separator generates and loads the
+/// wrapped command's completion: real interactive fish and bash in a pty, and zsh's completion system.
+#[test]
+fn wrappers_and_separators_reach_the_wrapped_command_on_the_first_tab() {
+    let e = Env::new("wrappers");
+    e.executable("wrapdemo", "case \"$1\" in\n  alpha) echo a ;;\n  beta) echo b ;;\nesac");
+    let gen = e.tmp.join("cache/complete-me");
+    let fresh = || {
+        for file in ["fish/wrapdemo.fish", "bash/wrapdemo", "zsh/wrapdemo.zsh", "json/wrapdemo.json"] {
+            let _ = std::fs::remove_file(gen.join(file));
+        }
+    };
+    let pty = |shell: &str, line: &str| -> String {
+        let (script, runtime) = match shell {
+            "fish" => ("fish_pty.zsh", "shell/fish/complete_me.fish"),
+            _ => ("bash_pty.zsh", "shell/bash/complete_me.bash"),
+        };
+        let runtime = Path::new(env!("CARGO_MANIFEST_DIR")).join(runtime);
+        let out = e.cmd("zsh").args(["-f", &harness(script), runtime.to_str().unwrap(), line]).env("CM_PTY_WAIT", "2.5").output().unwrap();
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    };
+    for line in ["sudo -u root wrapdemo a", "true && sudo wrapdemo a", "timeout 5 wrapdemo a", "make 2>&1 | wrapdemo a"] {
+        if have("fish") {
+            fresh();
+            let out = pty("fish", line);
+            assert!(out.lines().any(|l| l.starts_with("alpha")) || out.contains("wrapdemo alpha"), "fish {line:?}: {out}");
+        }
+        fresh();
+        let out = pty("bash", line);
+        assert!(out.contains("wrapdemo alpha"), "bash {line:?}: {out}");
+    }
+    for line in ["sudo -u root wrapdemo a", "arch -arm64 wrapdemo a", "echo x | xcrun wrapdemo a"] {
+        fresh();
+        let got = e.zsh(line, None);
+        assert!(got.iter().any(|(_, w)| w == "alpha"), "zsh {line:?}: {got:?}");
+    }
+}

@@ -53,6 +53,36 @@ _complete_me_loader() {
 }
 compdef _complete_me_loader -default-
 
+# ---------------------------------------------------------------- wrappers zsh does not know
+
+# zsh's own _sudo, _env, _nice, _timeout … hand the rest of the line to _normal. For wrappers
+# without a zsh completion, find where the wrapped command starts (complete-me _effective --words)
+# and do the same. In the wrapper's own options, its generated completion runs.
+_cm_wrapper() {
+    local -a eff
+    eff=("${(@ps:\t:)$(command complete-me _effective --words -- "${(@)words[1,CURRENT-1]}" "$PREFIX$SUFFIX" 2>/dev/null)}")
+    case $eff[1] in
+        args)
+            shift $(( eff[3] )) words
+            (( CURRENT -= eff[3] ))
+            _normal
+            ;;
+        command)
+            shift $(( eff[2] )) words
+            (( CURRENT -= eff[2] ))
+            _normal
+            ;;
+        *) _complete_me_loader "$@" ;;
+    esac
+}
+() {
+    local w
+    for w in pkexec gnohup unbuffer ccache rlwrap torsocks gnice gtime arch sandbox-exec taskpolicy flock xcrun \
+        proxychains proxychains4 caffeinate-run; do
+        (( $+_comps[$w] )) || compdef _cm_wrapper $w
+    done
+}
+
 # ---------------------------------------------------------------- extras on every TAB
 
 # A completer that runs before the usual ones. It adds its own groups (regex, find, ssh,
@@ -193,13 +223,26 @@ fi
 
 _complete_me_pregen() {
     [[ -n ${COMPLETE_ME_NO_PREGEN-} ]] && return 0
-    local cmd=${${(z)1}[1]}
-    [[ $cmd == [A-Za-z0-9_][A-Za-z0-9_.+-]# ]] || return 0
-    (( $+_comps[$cmd] )) && return 0
-    (( $+commands[$cmd] )) || return 0
-    [[ -e $_cm_zsh_cache/$cmd.zsh ]] && return 0
-    { complete-me gen --quiet -- $cmd &>/dev/null &! }
+    # Hooks run with the user's options; the name pattern below needs extended globbing.
+    setopt localoptions extendedglob
+    local -a cmds=(${${(z)1}[1]})
+    # Pipelines, lists and wrappers: learn every command on the line (sudo log show | rg x).
+    if [[ $1 == *[\|\;\&\(\)\`\{]* || -n ${(M)${cmds[1]:t}:#(${(j:|:)_cm_wrapper_names})} || $cmds[1] == [A-Za-z_]*=* ]]; then
+        cmds=(${(f)"$(command complete-me _effective --all --line "$1" 2>/dev/null)"})
+    fi
+    local cmd
+    for cmd in $cmds; do
+        [[ $cmd == [A-Za-z0-9_][A-Za-z0-9_.+-]# ]] || continue
+        (( $+_comps[$cmd] )) && continue
+        (( $+commands[$cmd] )) || continue
+        [[ -e $_cm_zsh_cache/$cmd.zsh ]] && continue
+        { complete-me gen --quiet -- $cmd &>/dev/null &! }
+    done
 }
+typeset -ga _cm_wrapper_names=(sudo doas pkexec env genv nice gnice nohup gnohup setsid unbuffer ccache
+    caffeinate-run rlwrap entr torsocks time gtime timeout gtimeout caffeinate xargs gxargs command exec builtin
+    noglob nocorrect arch sandbox-exec taskpolicy stdbuf gstdbuf watch chroot gchroot flock ionice xcrun dtruss
+    strace ltrace proxychains proxychains4)
 autoload -Uz add-zsh-hook && add-zsh-hook preexec _complete_me_pregen
 
 # ---------------------------------------------------------------- keys: alt-r, alt-x, alt-j, ,snippets
