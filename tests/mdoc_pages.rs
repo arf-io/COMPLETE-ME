@@ -171,3 +171,18 @@ fn help_output_does_not_flatten_what_the_page_separates() {
     let sources = model["sources"].as_array().unwrap();
     assert!(sources.contains(&serde_json::json!("man")), "{model}");
 }
+
+/// Subcommands that `--help` lists (security's) are still asked `SUB --help`, as before the
+/// page was read from its source; the page's own verbs keep the page's options.
+#[test]
+fn subcommands_known_from_help_are_still_probed() {
+    if !has_man() || !Path::new("/usr/bin/security").exists() || complete_me::probe::sandbox().is_none() {
+        return;
+    }
+    let fx = Fx::new("probe", "/usr/bin/security");
+    let model = fx.model("verbtool");
+    let lk = flags(sub(&model, "list-keychains"));
+    assert!(lk.contains(&"-d".to_string()) && lk.contains(&"-s".to_string()), "{lk:?}");
+    assert_eq!(flags(sub(&model, "compare")), vec!["-a", "-D", "-@", "-c", "-d"]);
+    assert!(flags(&model).contains(&"-q".to_string()));
+}

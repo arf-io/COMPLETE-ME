@@ -270,8 +270,28 @@ pub fn path_dispatch(name: &str, cmd: &mut Command) -> bool {
     seen
 }
 
+/// Which subcommands to run with `--help`, and what to do with what they print.
+#[derive(Clone, Copy)]
+struct Probe<'a> {
+    /// Only these top-level subcommands (None: all of them).
+    only: Option<&'a std::collections::HashSet<String>>,
+    /// Add options a subcommand lacks even when it already has some (from its man page).
+    add_missing: bool,
+}
+
 fn probe_level(path: &str, parent: &mut Command, prefix: Vec<String>, parent_text: &str, started: Instant, budget: f64, depth: usize) {
-    let subs: Vec<String> = parent.subcommands.keys().take(MAX_SUBCOMMANDS).cloned().collect();
+    probe_with(path, parent, prefix, parent_text, started, budget, depth, Probe { only: None, add_missing: false })
+}
+
+#[allow(clippy::too_many_arguments)]
+fn probe_with(path: &str, parent: &mut Command, prefix: Vec<String>, parent_text: &str, started: Instant, budget: f64, depth: usize, how: Probe) {
+    let subs: Vec<String> = parent
+        .subcommands
+        .keys()
+        .filter(|k| depth > 1 || how.only.is_none_or(|only| only.contains(*k)))
+        .take(MAX_SUBCOMMANDS)
+        .cloned()
+        .collect();
     // 8 at a time, like the Python thread pool.
     let mut results: Vec<(String, String)> = vec![];
     for chunk in subs.chunks(8) {
@@ -319,6 +339,12 @@ fn probe_level(path: &str, parent: &mut Command, prefix: Vec<String>, parent_tex
         let node = parent.subcommands.get_mut(&sub).unwrap();
         if node.options.is_empty() {
             node.options = parsed.options;
+        } else if how.add_missing {
+            for o in parsed.options {
+                if !o.flags().iter().any(|f| node.option(f).is_some()) {
+                    node.options.push(o);
+                }
+            }
         }
         if node.desc.is_empty() {
             node.desc = parsed.desc;
@@ -333,7 +359,7 @@ fn probe_level(path: &str, parent: &mut Command, prefix: Vec<String>, parent_tex
         if !node.subcommands.is_empty() && depth < MAX_DEPTH {
             let mut p = prefix.clone();
             p.push(sub.clone());
-            probe_level(path, node, p, &text, started, budget, depth + 1);
+            probe_with(path, node, p, &text, started, budget, depth + 1, Probe { only: None, ..how });
         }
     }
 }
@@ -395,11 +421,18 @@ pub fn gather_at(name: &str, path: &Path, quick: bool, run_help: bool) -> Option
     let verbs = mdoc_thread.join().unwrap_or_default();
     let help = (!h.is_empty() && looks_like_help(&h)).then(|| parse_help(&h, name, "help"));
     let from_mdoc = verbs.is_some();
+    // The subcommands the text and --help know: the ones probed before the page was read
+    // from its source. Probing only those runs nothing that was not run before.
+    let mut known_subs = std::collections::HashSet::new();
     if let Some(mut model) = verbs {
+        let text = (!m.is_empty()).then(|| parse_help(&m, name, "man"));
+        for c in text.iter().chain(help.iter()) {
+            known_subs.extend(c.subcommands.keys().cloned());
+        }
         // The page decides where an option belongs: --help and the rendered text only add
         // what it does not mention anywhere.
-        if !m.is_empty() {
-            crate::mdoc::add_missing(&mut model, parse_help(&m, name, "man"));
+        if let Some(text) = text {
+            crate::mdoc::add_missing(&mut model, text);
         }
         if let Some(help) = help {
             crate::mdoc::add_missing(&mut model, help);
@@ -420,9 +453,14 @@ pub fn gather_at(name: &str, path: &Path, quick: bool, run_help: bool) -> Option
     if !found {
         return None;
     }
-    // Verbs from the man page are already described there; running each one is not worth it.
-    if run_help && !quick && !from_mdoc && sandbox().is_some() && !cmd.subcommands.is_empty() {
-        probe_level(&path_s, &mut cmd, vec![], &h, started, 25.0, 1);
+    if run_help && !quick && sandbox().is_some() && !cmd.subcommands.is_empty() {
+        if !from_mdoc {
+            probe_level(&path_s, &mut cmd, vec![], &h, started, 25.0, 1);
+        } else if !known_subs.is_empty() {
+            // Verbs only the page names are described there and are not run.
+            let how = Probe { only: Some(&known_subs), add_missing: true };
+            probe_with(&path_s, &mut cmd, vec![], &h, started, 25.0, 1, how);
+        }
     }
     Some(cmd)
 }

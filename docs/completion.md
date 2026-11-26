@@ -40,9 +40,13 @@ Tools like `tmutil`, `hdiutil`, `diskutil`, `launchctl`, `security` and `default
 verb in one man page. COMPLETE-ME reads the page's mdoc source (`man -w`, gzip'd pages and `.so`
 redirects included), so each verb gets the options listed under it:
 
+    hdiutil attach -mo<Tab>      # -mount -mountpoint -mountrandom -mountroot: attach's own
+    hdiutil create -mo<Tab>      # -mode: create's, not attach's
     tmutil startbackup -<Tab>    # -a --auto, -b --block, -r --rotation, -d --destination
-    tmutil compare -<Tab>        # -a -n -@ -c -d -e ... (compare's own flags)
-    hdiutil attach -<Tab>        # -readonly -mount -mountpoint ... not create's -size
+
+fish ships its own completions for `tmutil`, `diskutil`, `launchctl` and `defaults`, and
+COMPLETE-ME leaves those alone; the models above apply in bash and zsh, and in fish after
+`complete-me gen --force NAME`.
 
 - A verb is an item in a VERBS, COMMANDS or SUBCOMMANDS section when the synopsis takes a verb
   (`Ar verb`, `Ar subcommand`, or names one), or anywhere else when three or more items are words
@@ -53,7 +57,8 @@ redirects included), so each verb gets the options listed under it:
   defines the word as a flag (`-force`).
 - `--help` and the rendered page only add options the source does not mention anywhere, so a
   tool whose `--help` prints every verb's usage does not put verb flags back at the top.
-- Verbs from the man page are not run with `--help`.
+- Subcommands that `--help` or the rendered page also list are still asked `SUB --help`, as
+  before, and add the options the page lacks; verbs only the page names are not run.
 
 On this Mac, 32 of the 1,186 mdoc pages in `/usr/share/man` have verbs, and 267 options moved
 from the top level to their verb.

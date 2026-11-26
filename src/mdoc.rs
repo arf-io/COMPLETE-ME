@@ -653,12 +653,16 @@ fn build_opt(words: &[Word]) -> Opt {
     let mut after_bar = false;
     for w in words {
         // `Cm "--help, -h"` carries several flags in one word.
-        for piece in w.text.split([',', ' ']).filter(|p| !p.is_empty()) {
+        // xscertadmin(8) writes `Fl x/--xml`.
+        let text = w.text.replace("/-", " -");
+        for (k, piece) in text.split([',', ' ']).filter(|p| !p.is_empty()).enumerate() {
             if piece == "|" {
                 after_bar = true;
                 continue;
             }
-            let flag = if w.mac == "Fl" { format!("-{piece}") } else { piece.to_string() };
+            // `Fl` adds a dash to its word (`Fl -auto` is `--auto`), not to the spellings
+            // after it in the same word (`x/--xml`, `"-v, --verbose"`).
+            let flag = if w.mac == "Fl" && !(k > 0 && piece.starts_with('-')) { format!("-{piece}") } else { piece.to_string() };
             if flag.starts_with('-') {
                 let (f, arg) = match flag.split_once('=') {
                     Some((f, a)) => (f.trim_end_matches('['), Some(a.trim_end_matches(']'))),
@@ -949,16 +953,24 @@ pub fn all_flags(cmd: &Command) -> HashSet<String> {
     cmd.walk().iter().flat_map(|(_, c)| c.options.iter().flat_map(|o| o.flags())).collect()
 }
 
-/// Fold another parse (the rendered page, `--help`) into an mdoc model without undoing it:
-/// an option is added at the top only when no node of the model has any of its flags, and
-/// a subcommand's options stay with that subcommand.
+/// Fold another parse (the rendered page, `--help`) into an mdoc model without undoing it.
+/// A top-level option whose flag the model has at the top merges there; one the model files
+/// only under verbs is dropped (the rendered page and tmutil's `--help` list every verb's
+/// flags in one run); one the page never mentions is added. A subcommand's options stay with
+/// that subcommand.
 pub fn add_missing(base: &mut Command, other: Command) {
     let known = all_flags(base);
     if base.desc.is_empty() {
         base.desc = other.desc.clone();
     }
     for o in other.options {
-        if !o.flags().iter().any(|f| known.contains(f)) {
+        let fl = o.flags();
+        if fl.iter().any(|f| base.option(f).is_some()) {
+            let mut c = Command::new(&base.name);
+            c.takes_files = base.takes_files;
+            c.options.push(o);
+            base.merge(c);
+        } else if !fl.iter().any(|f| known.contains(f)) {
             base.options.push(o);
         }
     }
@@ -1339,6 +1351,8 @@ Temperature.
         assert_eq!(expand_flag("--x,"), vec!["--x"]);
         assert!(expand_flag("-a b").is_empty());
         let w = |m: &str, t: &str| Word { mac: m.into(), text: t.into(), optional: false };
+        let o = build_opt(&[w("Fl", "x/--xml"), w("Fl", "d/--debug"), w("Ar", "level")]);
+        assert_eq!((o.flags(), o.arg.as_deref()), (vec!["-x".into(), "-d".into(), "--xml".into(), "--debug".into()], Some("level")));
         let o = build_opt(&[w("Fl", "o"), w("Ar", "on|off")]);
         assert_eq!((o.flags(), o.arg.as_deref()), (vec!["-o".to_string()], Some("on|off")));
         assert!(build_opt(&[w("Fl", "")]).is_empty());
@@ -1389,9 +1403,18 @@ Temperature.
         o.shorts.push("t".into());
         cmp.options.push(o);
         help.subcommands.insert("compare".into(), cmp);
+        let mut described = Opt::default();
+        described.longs.push("auto".into());
+        described.desc = "In the rendered page, under startbackup".into();
+        help.options.push(described);
+        let mut quiet = Opt::default();
+        quiet.longs.push("quiet".into());
+        quiet.shorts.push("q".into());
+        help.options.push(quiet);
         add_missing(&mut base, help);
-        // -a and -p belong to verbs; -v is unknown to the man page, so it stays at the top.
-        assert_eq!(flags(&base), vec!["-q", "-v"]);
+        // -a, -p and --auto are flags the page files under verbs; -v is unknown to the page;
+        // --quiet joins the page's -q.
+        assert_eq!(flags(&base), vec!["-q", "--quiet", "-v"]);
         assert!(base.subcommands.contains_key("restore"));
         assert!(base.subcommands["compare"].option("-t").is_some());
         assert_eq!(base.sources, vec!["man", "help"]);
