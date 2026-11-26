@@ -170,6 +170,23 @@ fn bulk_generation_runs_resumes_refreshes_and_never_runs_bundles() {
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert!(stdout.contains(&format!("0 generated, 6 up to date, {native} already completed by fish")), "{stdout}");
 
+    // Results from another version are not fresh: an older one may have read the same
+    // sources worse. Misses written before they carried a version are retried too.
+    let beta = fx.cache("fish/beta.fish");
+    let ours = format!("complete-me {} from", complete_me::VERSION);
+    let text = std::fs::read_to_string(&beta).unwrap();
+    assert!(text.contains(&ours), "{text}");
+    std::fs::write(&beta, text.replacen(&ours, "complete-me 0.0.1 from", 1)).unwrap();
+    std::fs::write(fx.cache("miss/gamma"), "").unwrap();
+    let out = fx.cmd(&["gen", "--all-executables", "--quiet"]);
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        stdout.contains(&format!("1 generated, 4 up to date, {native} already completed by fish, 1 with nothing to complete")),
+        "{stdout}"
+    );
+    assert!(std::fs::read_to_string(&beta).unwrap().contains(&ours));
+    assert!(std::fs::read_to_string(fx.cache("miss/gamma")).unwrap().contains(complete_me::VERSION));
+
     // --refresh regenerates what complete-me made for commands on PATH.
     let out = fx.cmd(&["gen", "--refresh", "--quiet"]);
     let stdout = String::from_utf8_lossy(&out.stdout);

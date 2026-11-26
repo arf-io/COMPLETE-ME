@@ -52,7 +52,8 @@ The first Tab on an unknown command generates its completions on the spot. Comma
 learned in the background, so the second Tab is instant too.
 
 It reads help text in several formats:
-- GNU, argparse, click, clap, cobra, commander.js, GLib, and man pages.
+- GNU, argparse, click, clap, cobra, commander.js, GLib, and man pages. mdoc pages that
+  document several verbs (`tmutil`, `hdiutil`, `diskutil`) give each verb its own options.
 - Nested subcommands, declared aliases, and path-specific options. A shared parser resolves them in fish, Bash, and zsh.
 - Commands with no flags at all, only subcommands (looking at you, `zerotier-cli`).
 - git-style families split across programs: `clevis-luks-bind` on PATH becomes `clevis luks bind`.

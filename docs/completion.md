@@ -22,9 +22,9 @@ everything at once:
   program's path, and a command on PATH with the same name always wins.
 - Commands that fish already completes are left alone, so their completions are not shadowed.
   **--force** regenerates everything, including those.
-- Runs are resumable: results younger than a week are kept, so running again continues where a
-  run stopped. **--refresh** regenerates what COMPLETE-ME generated before, for example after
-  an upgrade.
+- Runs are resumable: results younger than a week, made by the same version, are kept, so
+  running again continues where a run stopped. After an upgrade the next run regenerates them.
+  **--refresh** regenerates what COMPLETE-ME generated before.
 - **--jobs N** sets how many commands are processed at a time (default: half the CPUs, at most
   eight). One bulk run is allowed at a time.
 - Each command is worked out in its own process and gets two minutes
@@ -33,6 +33,32 @@ everything at once:
 - Each command's outcome is written to `~/.cache/complete-me/log/gen-all.tsv`: generated (with
   option and subcommand counts and sources), up to date, native, nothing found, timed out, refused or
   failed.
+
+### Man pages with verbs
+
+Tools like `tmutil`, `hdiutil`, `diskutil`, `launchctl`, `security` and `defaults` document every
+verb in one man page. COMPLETE-ME reads the page's mdoc source (`man -w`, gzip'd pages and `.so`
+redirects included), so each verb gets the options listed under it:
+
+    tmutil startbackup -<Tab>    # -a --auto, -b --block, -r --rotation, -d --destination
+    tmutil compare -<Tab>        # -a -n -@ -c -d -e ... (compare's own flags)
+    hdiutil attach -<Tab>        # -readonly -mount -mountpoint ... not create's -size
+
+- A verb is an item in a VERBS, COMMANDS or SUBCOMMANDS section when the synopsis takes a verb
+  (`Ar verb`, `Ar subcommand`, or names one), or anywhere else when three or more items are words
+  of the synopsis (`defaults read`). A COMMANDS section of a program with its own prompt (`ed`,
+  `sftp`, `tftp`, `mg`) is not a list of verbs.
+- Options in a list under a verb, in the verb's head (`Op Fl a | -auto`), or in a "VERB
+  OPTIONS" section belong to that verb. Letter clusters (`Op Fl ap`) are split unless the page
+  defines the word as a flag (`-force`).
+- `--help` and the rendered page only add options the source does not mention anywhere, so a
+  tool whose `--help` prints every verb's usage does not put verb flags back at the top.
+- Verbs from the man page are not run with `--help`.
+
+On this Mac, 32 of the 1,186 mdoc pages in `/usr/share/man` have verbs, and 267 options moved
+from the top level to their verb.
+
+### Sandbox and storage
 
 `--help` probes run in the sandbox described in the README (bubblewrap on Linux,
 `sandbox-exec` on macOS). Tools whose top-level help advertises `help <command>` are also

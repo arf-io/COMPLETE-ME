@@ -1,6 +1,7 @@
 //! Gather help text for a command without letting it do anything.
 //!
-//! Trust order: man page (pure text) > static script reading > `cmd [sub] --help`.
+//! Trust order: man page (pure text) > static script reading > `cmd [sub] --help`. An mdoc
+//! page with verbs is read from its source (`mdoc`), so each verb keeps its own options.
 //! `--help` runs inside a sandbox:
 //! - Linux: bubblewrap. Read-only filesystem, no network, private /tmp and /run (so no
 //!   D-Bus, agent or docker sockets), killed with us.
@@ -152,6 +153,41 @@ pub fn man_text_timeout(name: &str, secs: f64) -> String {
         return String::new();
     }
     clean(&out)
+}
+
+/// The source of NAME's man page, as `man -w` finds it: gzip'd pages are unpacked and a
+/// `.so` redirect is followed. None when there is no page or it is over 2 MB.
+pub fn man_source(name: &str, secs: f64) -> Option<String> {
+    if which("man").is_none() || !safe_name(name) {
+        return None;
+    }
+    let out = run(&["man".into(), "-w".into(), name.into()], secs);
+    let path = PathBuf::from(out.lines().next()?.trim());
+    read_man_file(&path, secs, 0)
+}
+
+pub fn read_man_file(path: &Path, secs: f64, depth: usize) -> Option<String> {
+    if !path.is_absolute() || std::fs::metadata(path).ok()?.len() > 2_000_000 || !path.is_file() {
+        return None;
+    }
+    let src = if path.extension().is_some_and(|e| e == "gz") {
+        which("gzip")?;
+        run(&["gzip".into(), "-dc".into(), path.to_string_lossy().into_owned()], secs)
+    } else {
+        String::from_utf8_lossy(&std::fs::read(path).ok()?).into_owned()
+    };
+    let first = src.lines().find(|l| !l.trim().is_empty() && !l.starts_with(".\\\""))?;
+    if let Some(target) = first.strip_prefix(".so ") {
+        if depth >= 2 {
+            return None;
+        }
+        let t = Path::new(target.trim());
+        // `.so man1/other.1` is relative to the top of the manual tree.
+        let next = if t.is_absolute() { t.to_path_buf() } else { path.parent()?.parent()?.join(t) };
+        let next = if next.is_file() { next } else { next.with_extension(format!("{}.gz", next.extension()?.to_string_lossy())) };
+        return read_man_file(&next, secs, depth + 1);
+    }
+    Some(src)
 }
 
 pub fn help_text(argv: &[String], secs: f64) -> String {
@@ -348,21 +384,44 @@ pub fn gather_at(name: &str, path: &Path, quick: bool, run_help: bool) -> Option
     let help_thread = std::thread::spawn(move || if run_help { help_text(&[p2], help_secs) } else { String::new() });
     let n2 = name.to_string();
     let man_thread = std::thread::spawn(move || man_text_timeout(&n2, man_secs));
+    // An mdoc source with verbs gives each verb its own options; the rendered text cannot
+    // tell them apart.
+    let n3 = name.to_string();
+    let mdoc_thread = std::thread::spawn(move || {
+        man_source(&n3, man_secs).and_then(|src| crate::mdoc::parse(&src, &n3)).filter(|m| !m.subcommands.is_empty())
+    });
     let h = help_thread.join().unwrap_or_default();
     let m = man_thread.join().unwrap_or_default();
-    if !h.is_empty() && looks_like_help(&h) {
-        cmd.merge(parse_help(&h, name, "help"));
+    let verbs = mdoc_thread.join().unwrap_or_default();
+    let help = (!h.is_empty() && looks_like_help(&h)).then(|| parse_help(&h, name, "help"));
+    let from_mdoc = verbs.is_some();
+    if let Some(mut model) = verbs {
+        // The page decides where an option belongs: --help and the rendered text only add
+        // what it does not mention anywhere.
+        if !m.is_empty() {
+            crate::mdoc::add_missing(&mut model, parse_help(&m, name, "man"));
+        }
+        if let Some(help) = help {
+            crate::mdoc::add_missing(&mut model, help);
+        }
+        cmd.merge(model);
         found = true;
-    }
-    if !m.is_empty() {
-        cmd.merge(parse_help(&m, name, "man"));
-        found = true;
+    } else {
+        if let Some(help) = help {
+            cmd.merge(help);
+            found = true;
+        }
+        if !m.is_empty() {
+            cmd.merge(parse_help(&m, name, "man"));
+            found = true;
+        }
     }
     found = path_dispatch(name, &mut cmd) || found;
     if !found {
         return None;
     }
-    if run_help && !quick && sandbox().is_some() && !cmd.subcommands.is_empty() {
+    // Verbs from the man page are already described there; running each one is not worth it.
+    if run_help && !quick && !from_mdoc && sandbox().is_some() && !cmd.subcommands.is_empty() {
         probe_level(&path_s, &mut cmd, vec![], &h, started, 25.0, 1);
     }
     Some(cmd)

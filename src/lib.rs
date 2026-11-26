@@ -2,6 +2,7 @@
 pub mod util;
 pub mod model;
 pub mod parse;
+pub mod mdoc;
 pub mod scriptscan;
 pub mod probe;
 pub mod bulk;

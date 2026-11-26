@@ -327,6 +327,16 @@ pub struct GenOpts {
 
 /// Generate completions for NAME. TARGET gives the executable when it is not simply the
 /// first NAME on PATH; NATIVE is a precomputed answer to "does fish complete this already".
+/// A miss marker records the version that found nothing, so a newer one tries again.
+fn miss_marker(why: &str) -> String {
+    format!("{why} {}\n", crate::VERSION).trim_start().to_string()
+}
+
+fn miss_is_fresh(miss: &std::path::Path) -> bool {
+    let by_us = std::fs::read_to_string(miss).is_ok_and(|s| s.split_whitespace().any(|w| w == crate::VERSION));
+    by_us && age_secs(miss).unwrap_or(u64::MAX) < MISS_TTL
+}
+
 pub fn gen_one(name: &str, target: Option<&Target>, opts: GenOpts, native: Option<bool>) -> Outcome {
     if !probe::safe_name(name) {
         return Outcome::Refused;
@@ -340,11 +350,13 @@ pub fn gen_one(name: &str, target: Option<&Target>, opts: GenOpts, native: Optio
         if !opts.refresh {
             if [&fish, &bash, &zsh, &json].iter().all(|file| file.is_file()) && !opts.quick {
                 let head: String = std::fs::read_to_string(&fish).unwrap_or_default().chars().take(300).collect();
-                if age_secs(&fish).unwrap_or(u64::MAX) < MISS_TTL && !head.contains("--quick") {
+                // Made by this version: an older one may have read the same sources worse.
+                let ours = head.contains(&format!("complete-me {} from", crate::VERSION));
+                if ours && age_secs(&fish).unwrap_or(u64::MAX) < MISS_TTL && !head.contains("--quick") {
                     return Outcome::Fresh;
                 }
             }
-            if miss.exists() && age_secs(&miss).unwrap_or(u64::MAX) < MISS_TTL {
+            if miss_is_fresh(&miss) {
                 return Outcome::Fresh;
             }
         }
@@ -359,7 +371,7 @@ pub fn gen_one(name: &str, target: Option<&Target>, opts: GenOpts, native: Optio
     let model = match gathered {
         Some(m) if !(m.options.is_empty() && m.subcommands.is_empty()) => m,
         _ => {
-            let _ = std::fs::write(&miss, "");
+            let _ = std::fs::write(&miss, miss_marker(""));
             return Outcome::Nothing;
         }
     };
@@ -408,7 +420,7 @@ pub fn gen_isolated(t: &Target, opts: GenOpts, native: bool, timeout: std::time:
                 let _ = child.kill();
                 let _ = child.wait();
                 // Remembered like "nothing found", so the next run does not wait again.
-                let _ = std::fs::write(util::cache_dir("miss").join(&t.name), "timed out\n");
+                let _ = std::fs::write(util::cache_dir("miss").join(&t.name), miss_marker("timed out"));
                 return Outcome::TimedOut;
             }
             Ok(None) => std::thread::sleep(std::time::Duration::from_millis(20)),

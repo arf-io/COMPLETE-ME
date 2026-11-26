@@ -17,7 +17,7 @@ pub fn indent_of(line: &str) -> usize {
 
 // ---------------------------------------------------------------- sections
 
-const NON_OPTION_SECTIONS: &[&str] = &[
+pub(crate) const NON_OPTION_SECTIONS: &[&str] = &[
     "example", "see also", "environment", "files", "exit status", "notes", "bugs", "author", "copyright",
     "reporting", "history", "standards",
 ];
@@ -39,7 +39,7 @@ pub fn header_of(line: &str) -> Option<String> {
     None
 }
 
-fn is_command_header(h: &str) -> bool {
+pub(crate) fn is_command_header(h: &str) -> bool {
     is_match(re!(r"\b(sub)?commands?\b"), h) && !NOT_COMMAND_WORDS.iter().any(|w| h.contains(w))
 }
 
@@ -300,6 +300,10 @@ fn normalise_cmd_name(raw: &str, parent: &str) -> String {
 
 fn usage_file() -> &'static fancy_regex::Regex {
     re!(r"(?i)\b(FILE|PATH|DIR|DIRECTORY|SOURCE|DEST|TARGET|FILENAME)S?\b|<(file|path|dir)[\w-]*>|\bfile\b")
+}
+
+pub(crate) fn usage_file_match(s: &str) -> bool {
+    is_match(usage_file(), s)
 }
 
 fn valid_name(s: &str) -> bool {
