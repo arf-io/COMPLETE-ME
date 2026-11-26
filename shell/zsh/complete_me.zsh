@@ -368,7 +368,7 @@ _complete_me_calc_enter() {
         && ! [[ $line =~ '^[[:space:]]*[A-Za-z_][A-Za-z0-9_.-]*[[:space:]]+[A-Za-z_./~]' ]] \
         && _cm_calc_run _calc-receipt "$line" "" && [[ -n $REPLY ]]; then
         _cm_calc_ckeys=() _cm_calc_cvals=()
-        print -rs -- "$line"
+        [[ $line == [[:space:]]* ]] || print -rs -- "$line"
         zle -I
         for row in "${(@f)REPLY}"; do
             case ${row%%$'\t'*} in
@@ -400,6 +400,10 @@ if [[ -z ${COMPLETE_ME_NO_CALC-} ]]; then
             bindkey -M "$_cm_m" '^I' _complete_me_calc_tab
         fi
     done
+    # Command output is reused only within the line it was typed on.
+    _cm_calc_forget() { _cm_calc_ckeys=() _cm_calc_cvals=() }
+    zle -N _cm_calc_forget
+    autoload -Uz add-zle-hook-widget 2>/dev/null && add-zle-hook-widget line-init _cm_calc_forget
     # Enter: wrap whatever ^M runs now, so other plugins' accept-line wrappers still run.
     typeset -gA _cm_calc_enter_native
     zle -N _complete_me_calc_enter

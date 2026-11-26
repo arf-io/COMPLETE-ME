@@ -495,7 +495,8 @@ Tab in the same shell session.
 ### Receipt
 
 Press **Enter** on a calculation line to print a numbered receipt instead of running the
-line as a command. The line goes into shell history, and the prompt comes back empty:
+line as a command. The line goes into shell history (unless it starts with a space), and
+the prompt comes back empty:
 
     > 2+4=6*6=36-5=31
      1  2+4   = 6
@@ -524,8 +525,8 @@ run as usual.
 
 The shell resolves variables and runs commands itself, in your session with your functions.
 That happens only when the rest of the line is a valid calculation. Each command runs once
-per line: later Tabs and the receipt reuse the value from the first Tab. Fish has no
-backticks and uses **$(…)**.
+per line: later Tabs and the receipt reuse the value from the first Tab, and a new line
+(after Enter or Ctrl+C) runs it again. Fish has no backticks and uses **$(…)**.
 
 ### Standalone
 

@@ -396,14 +396,27 @@ fn substitute(raw: &str, sources: &mut Vec<(Source, String)>) -> Option<String> 
     Some(out)
 }
 
-/// A number from a shell value: the whole text, or its first word (`wc -l` prints `42 file`).
+/// A number from a shell value: the whole text, or else the first number in it, so
+/// `wc -l` (`42 file`), `Total: 42 items` and `Size: 1.2 GB` all work.
 fn shell_number(text: &str) -> Option<f64> {
     let trimmed = text.trim();
-    let value = trimmed
-        .parse::<f64>()
-        .ok()
-        .or_else(|| trimmed.split_whitespace().next()?.parse().ok())?;
-    finite(value).ok()
+    if let Ok(value) = trimmed.parse::<f64>() {
+        return finite(value).ok();
+    }
+    let bytes = trimmed.as_bytes();
+    let word = |b: u8| b.is_ascii_alphanumeric() || b == b'_' || b == b'.';
+    for i in 0..bytes.len() {
+        let starts = bytes[i].is_ascii_digit()
+            || (bytes[i] == b'.' && bytes.get(i + 1).is_some_and(u8::is_ascii_digit));
+        // Skip digits inside a word such as `x86_64` or `v2`.
+        if !starts || (i > 0 && word(bytes[i - 1])) {
+            continue;
+        }
+        let (value, _) = number_prefix(&trimmed[i..])?;
+        let negative = i > 0 && bytes[i - 1] == b'-' && (i == 1 || !word(bytes[i - 2]));
+        return finite(if negative { -value } else { value }).ok();
+    }
+    None
 }
 
 // ------------------------------------------------------------------ lines
@@ -1027,6 +1040,9 @@ mod tests {
             );
         }
         assert!(matches!(editor_edit_session("$((2+3))*2=", "", &s), Outcome::Done(_)));
+        for (output, value) in [("Total: 42 items", 42.0), ("Size: 1.2 GB", 1.2), ("x86_64 -3 left", -3.0), ("  7\n", 7.0)] {
+            assert_eq!(shell_number(output), Some(value), "{output}");
+        }
         let bad = Session { subs: vec!["hello".into()], ..Session::default() };
         assert!(matches!(editor_edit_session("$x+1=", "", &bad), Outcome::No));
     }

@@ -512,12 +512,15 @@ fn calculator_chains_on_every_tab_and_enter_prints_a_numbered_receipt() {
             _ => ("bash --norc --noprofile -i", format!("PS1='> '; source {}", runtime.display())),
         };
         let assign = if shell == "fish" { "set n 3" } else { "n=3" };
+        std::fs::write(e.tmp.join("f"), "5\n").unwrap();
         let out = e.cmd("zsh")
             .env("HOME", &e.tmp)
             .args(["-f", &harness("tmux_keys.zsh"), command, &setup,
                 "2+4=", "TAB", "*", "TAB", "=", "TAB", "-5=", "TAB", "ENTER",
                 assign, "ENTER", "x:=$(echo 7)*$n=", "TAB", "ENTER", "x+1=", "TAB", "ENTER",
-                "echo plain a=b", "ENTER"])
+                "echo plain a=b", "ENTER",
+                // Command output is reused within a line, never after Ctrl-C.
+                "$(cat f)*2=", "TAB", "CTRL-C", "echo 7 > f", "ENTER", "$(cat f)*2=", "TAB", "ENTER"])
             .output().unwrap();
         let screen = String::from_utf8_lossy(&out.stdout);
         let rows: Vec<&str> = screen.lines().map(str::trim_end).collect();
@@ -525,7 +528,7 @@ fn calculator_chains_on_every_tab_and_enter_prints_a_numbered_receipt() {
             "> 2+4=6*6=36-5=31", " 1  2+4   = 6", " 2  6*6   = 36", " 3  36-5  = 31",
             "> x:=$(echo 7)*$n=21", "in  $(echo 7)          → 7", "in  $n                 → 3",
             " 1  x := $(echo 7)*$n  = 21", "> x+1=22", " 1  x+1  = 22",
-            "> echo plain a=b", "plain a=b",
+            "> echo plain a=b", "plain a=b", "> $(cat f)*2=14", " 1  $(cat f)*2  = 14",
         ] {
             assert!(rows.contains(&expected), "{shell}: missing {expected:?} in\n{screen}");
         }

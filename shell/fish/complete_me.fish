@@ -329,6 +329,11 @@ function __complete_me_calc_run -a sub left right
     printf "%s\n" $out
 end
 
+# Command output is reused only within the line it was typed on.
+function __complete_me_calc_forget --on-event fish_prompt --on-event fish_cancel
+    set -e __complete_me_calc_ckeys __complete_me_calc_cvals
+end
+
 # Enter on a calculation line prints its receipt instead of running it.
 function __complete_me_calc_enter
     set -q COMPLETE_ME_NO_CALC; and return 1
@@ -343,7 +348,8 @@ function __complete_me_calc_enter
     set -l st $status
     set -e __complete_me_calc_ckeys __complete_me_calc_cvals
     test -n "$out[1]"; and test $st -eq 0; or return 1
-    history append -- "$line" 2>/dev/null
+    # A leading space keeps the line out of history, as for commands.
+    string match -qr '^\s' -- "$line"; or history append -- "$line" 2>/dev/null
     printf '\n'
     for row in $out
         set -l kv (string split -m 2 \t -- $row)

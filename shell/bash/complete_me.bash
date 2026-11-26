@@ -540,7 +540,7 @@ _complete_me_calc_enter() {
         && ! [[ $line =~ ^[[:space:]]*[A-Za-z_][A-Za-z0-9_.-]*[[:space:]]+[A-Za-z_./~] ]] \
         && _cm_calc_run _calc-receipt "$line" "" && [[ -n $REPLY ]]; then
         _cm_calc_ckeys=() _cm_calc_cvals=()
-        history -s -- "$line"
+        [[ $line == [[:space:]]* ]] || history -s -- "$line"
         mapfile -t rows <<<"$REPLY"
         # Bash 5.1+ clears the edited line before a bind -x widget runs: show it again.
         if (( BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1] >= 501 )); then
@@ -578,12 +578,23 @@ if [[ -z ${COMPLETE_ME_NO_CALC-} ]]; then
                 bind -m "$_cm_m" '"\C-i": "\e[27;5;9~\e[27;6;9~"'
                 ;;
         esac
+    done
+    for _cm_m in emacs vi-insert vi-command; do
         if bind -m "$_cm_m" -p 2>/dev/null | grep -qxF '"\C-m": accept-line'; then
             bind -m "$_cm_m" -x "\"\\e[27;5;13~\": _complete_me_calc_enter $_cm_m"
             bind -m "$_cm_m" '"\e[27;6;13~": accept-line'
             bind -m "$_cm_m" '"\C-m": "\e[27;5;13~\e[27;6;13~"'
         fi
     done
+    # Command output is reused only within the line it was typed on.
+    _cm_calc_forget() { _cm_calc_ckeys=() _cm_calc_cvals=(); }
+    if [[ " ${PROMPT_COMMAND[*]-} " == *_cm_calc_forget* ]]; then
+        :
+    elif [[ $(declare -p PROMPT_COMMAND 2>/dev/null) == "declare -a"* ]]; then
+        PROMPT_COMMAND+=(_cm_calc_forget)
+    else
+        PROMPT_COMMAND="_cm_calc_forget${PROMPT_COMMAND:+; $PROMPT_COMMAND}"
+    fi
     unset _cm_m _cm_key
 fi
 
