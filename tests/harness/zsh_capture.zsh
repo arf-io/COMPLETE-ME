@@ -4,6 +4,7 @@
 # terminal's echo of the command never looks like its output.
 zmodload zsh/zpty || exit 2
 rt=$1 left=$2 right=${3-}
+export __CM_TEST_LEFT=$left __CM_TEST_RIGHT=$right
 zpty z zsh -f -i
 zpty -w z "PS1='' PROMPT_EOL_MARK=''; unsetopt zle_bracketed_paste 2>/dev/null"
 zpty -w z "autoload -Uz compinit && compinit -i -D; [[ -r \$HISTFILE ]] && fc -R \$HISTFILE"
@@ -15,7 +16,8 @@ zpty -w z 'compadd() {
     (( $#__h )) && print -rl -- "@@${__g}"$'\''\t'\''${^__h}
     builtin compadd "$@"
 }'
-zpty -w z "typeset -g __cm_test_left=${(q)left} __cm_test_right=${(q)right}"
+# Passed through the environment: typing a long line into the pty stalls it.
+zpty -w z 'typeset -g __cm_test_left=$__CM_TEST_LEFT __cm_test_right=$__CM_TEST_RIGHT; unset __CM_TEST_LEFT __CM_TEST_RIGHT'
 zpty -w z 'function __cm_test_tab {
     BUFFER="$__cm_test_left$__cm_test_right"
     CURSOR=${#__cm_test_left}

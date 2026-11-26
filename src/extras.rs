@@ -450,7 +450,9 @@ fn compute_with_right(line: &Line, right: &str, history: &[String], want_clip: b
         return out;
     }
     // Regex patterns: only these make sense in the pattern slot. Quoted, so they paste safely.
-    if regex_slot(words) {
+    // A word starting with - is an option (rg --colo…) unless it follows -e/--regexp.
+    let after_e = words.last().is_some_and(|p| ["-e", "--regexp", "--expression"].contains(&p.as_str()));
+    if regex_slot(words) && (after_e || !cur.starts_with('-')) {
         let rows = rx::candidates(words, &line.raw).into_iter().map(|(v, d)| (sq(&v), d)).collect();
         push(&mut out, "regex", rows);
         out.replace = true;
@@ -795,6 +797,12 @@ mod tests {
     fn engine_modes() {
         let o = compute(&split_line("grep -E "), &[], false);
         assert!(o.replace && o.rows.iter().all(|r| r.0 == "regex" && r.1.starts_with('\'')));
+        // An option being typed is left to the command's own completions…
+        let o = compute(&split_line("rg --colo"), &[], false);
+        assert!(!o.replace && o.rows.iter().all(|r| r.0 != "regex"), "{:?}", o.rows);
+        // …but after -e a leading dash is part of the pattern.
+        let o = compute(&split_line("rg -e -fo"), &[], false);
+        assert!(o.replace && o.rows.iter().all(|r| r.0 == "regex"));
         let o = compute(&split_line("find . -type "), &[], false);
         assert!(o.replace && o.rows.iter().any(|r| r.1 == "f"));
         let o = compute(&split_line("find . -name x -exec rm {} "), &[], false);
