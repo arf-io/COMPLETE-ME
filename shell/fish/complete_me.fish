@@ -280,10 +280,88 @@ function __complete_me_calc_tab
     set -l left (string sub -l $cursor -- "$buffer")
     string match -qr '[=+*/%^(,-]$' -- "$left"; or return 1
     set -l right (string sub -s (math "$cursor + 1") -- "$buffer")
-    set -l reply (printf '%s\0%s\0' "$left" "$right" | command complete-me _calc-edit "$__complete_me_calc_answer" | string split -m 1 \t)
+    set -l out (__complete_me_calc_run _calc-edit "$left" "$right")
+    test $status -eq 0; or return 1
+    set -l reply (string split -m 1 \t -- "$out[1]")
     set -q reply[2]; or return 1
     set -g __complete_me_calc_answer "$reply[1]"
     commandline -i -- "$reply[2]"
+    return 0
+end
+
+# Ask the calculator about LEFT/RIGHT. When the line reads $vars or runs $(commands), the
+# binary names them (exit 3); they are resolved here, each command once per line, and the
+# question is asked again with the values.
+function __complete_me_calc_run -a sub left right
+    set -l args $sub "$__complete_me_calc_answer"
+    for v in $__complete_me_calc_vars
+        set -a args --var $v
+    end
+    set -l out (printf '%s\0%s\0' "$left" "$right" | command complete-me $args 2>/dev/null)
+    set -l st $status
+    if test $st -eq 3
+        for row in $out
+            set -l kv (string split -m 1 \t -- $row)
+            switch "$kv[1]"
+                case var
+                    set -l name $kv[2]
+                    if string match -qr '^[A-Za-z_][A-Za-z0-9_]*$' -- "$name"; and set -q $name
+                        set -a args --sub (string join ' ' -- $$name | string collect --allow-empty)
+                    else
+                        set -a args --sub ''
+                    end
+                case cmd
+                    set -l i (contains -i -- "$kv[2]" $__complete_me_calc_ckeys)
+                    if test -z "$i"
+                        set -ga __complete_me_calc_ckeys "$kv[2]"
+                        set -ga __complete_me_calc_cvals (eval $kv[2] </dev/null 2>/dev/null | string collect --allow-empty)
+                        set i (count $__complete_me_calc_ckeys)
+                    end
+                    set -a args --sub "$__complete_me_calc_cvals[$i]"
+                case '*'
+                    return 1
+            end
+        end
+        set out (printf '%s\0%s\0' "$left" "$right" | command complete-me $args 2>/dev/null)
+        set st $status
+    end
+    test $st -eq 0; or return 1
+    printf "%s\n" $out
+end
+
+# Enter on a calculation line prints its receipt instead of running it.
+function __complete_me_calc_enter
+    set -q COMPLETE_ME_NO_CALC; and return 1
+    set -l line (commandline | string collect)
+    set -l out
+    if string match -q '*=*' -- "$line"
+        and not string match -q \*\n\* -- "$line"
+        and string match -qr '^\s*[-+(0-9.$A-Za-z_]' -- "$line"
+        and not string match -qr '^\s*[A-Za-z_][A-Za-z0-9_.-]*\s+[A-Za-z_./~]' -- "$line"
+        set out (__complete_me_calc_run _calc-receipt "$line" '')
+    end
+    set -l st $status
+    set -e __complete_me_calc_ckeys __complete_me_calc_cvals
+    test -n "$out[1]"; and test $st -eq 0; or return 1
+    history append -- "$line" 2>/dev/null
+    printf '\n'
+    for row in $out
+        set -l kv (string split -m 2 \t -- $row)
+        switch "$kv[1]"
+            case ans
+                set -g __complete_me_calc_answer "$kv[2]"
+            case var
+                set -l keep
+                for v in $__complete_me_calc_vars
+                    string match -q -- "$kv[2]=*" $v; or set -a keep $v
+                end
+                set -g __complete_me_calc_vars $keep "$kv[2]=$kv[3]"
+            case r
+                printf '%s\n' (string join \t -- $kv[2..])
+        end
+    end
+    commandline -r ''
+    commandline -f repaint
     return 0
 end
 
@@ -1029,7 +1107,12 @@ end
 # version and run it. Risky Bash translations wait for a second Enter.
 # Turn off with: set -U complete_me_no_bash 1
 function __complete_me_enter -d 'complete-me: run bash typed into fish (translated, safety-checked)'
-    if set -q complete_me_no_bash; or commandline --paging-mode
+    if commandline --paging-mode
+        commandline -f execute
+        return
+    end
+    __complete_me_calc_enter; and return
+    if set -q complete_me_no_bash
         commandline -f execute
         return
     end

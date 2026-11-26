@@ -25,7 +25,7 @@ usage: complete-me <command> [args]
   kube CONTEXT NS …   run kubectl with a selected context and namespace
   zfs-path DATASET    resolve a mounted local dataset and optional relative path
   log-predicate       guided macOS log predicate builder (fzf; alt-P in the shells)
-  calc 'EXPRESSION'   evaluate a scientific arithmetic expression
+  calc [--receipt] 'EXPRESSION'   evaluate arithmetic; --receipt numbers each step of a chain
   bytes FILE          show local file landmarks and byte offsets
   recipe …            list | show NAME | expand NAME [VALUE…]
   snippets …          list | phrasebook | fish-abbrs | pick
@@ -66,6 +66,7 @@ pub fn main(args: &[String]) -> i32 {
         "live" => live::run(rest),
         "calc" => crate::calc::run(rest),
         "_calc-edit" => crate::calc::edit(rest),
+        "_calc-receipt" => crate::calc::receipt(rest),
         "doctor" => doctor::run(rest),
         "env" => env_edit::run(rest),
         "path" => path_why::run(rest),

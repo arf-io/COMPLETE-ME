@@ -474,8 +474,9 @@ _complete_me_space() {
 _complete_me_calc_tab() {
     local LC_ALL=C map=$1 left=${READLINE_LINE:0:READLINE_POINT} right=${READLINE_LINE:READLINE_POINT} reply insertion
     local native=${_cm_calc_native[$map]} position="$map:$HISTCMD:$READLINE_POINT:$READLINE_LINE"
-    if [[ $left =~ ^[[:space:][:alnum:].+*/%^\(\),!=_-]+$ && $left == *[=+*/%^\(,-] ]]; then
-        if reply=$(builtin printf '%s\0%s\0' "$left" "$right" | command complete-me _calc-edit "${_cm_calc_answer-}"); then
+    if [[ $left == *[=+*/%^\(,-] ]]; then
+        if _cm_calc_run _calc-edit "$left" "$right"; then
+            reply=$REPLY
             insertion=${reply#*$'\t'}
             _cm_calc_answer=${reply%%$'\t'*}
             READLINE_LINE="$left$insertion$right"
@@ -492,6 +493,79 @@ _complete_me_calc_tab() {
     _cm_calc_prior_tab=$position
     bind -m "$map" "\"\\e[27;6;9~\": $native"
 }
+
+# Ask the calculator about LEFT/RIGHT (REPLY). When the line reads $vars or runs
+# $(commands), the binary names them (exit 3); they are resolved here, each command once
+# per line, and the question is asked again with the values.
+_cm_calc_vars=() _cm_calc_ckeys=() _cm_calc_cvals=()
+_cm_calc_run() {
+    local -a args=("$1" "${_cm_calc_answer-}") rows
+    local v row text st i
+    for v in "${_cm_calc_vars[@]}"; do args+=(--var "$v"); done
+    REPLY=$(builtin printf '%s\0%s\0' "$2" "$3" | command complete-me "${args[@]}" 2>/dev/null)
+    st=$?
+    if (( st == 3 )); then
+        mapfile -t rows <<<"$REPLY"
+        for row in "${rows[@]}"; do
+            text=${row#*$'\t'}
+            case ${row%%$'\t'*} in
+                var) [[ $text =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || return 1
+                     args+=(--sub "${!text-}") ;;
+                cmd) i=-1
+                     for v in "${!_cm_calc_ckeys[@]}"; do
+                         [[ ${_cm_calc_ckeys[v]} == "$text" ]] && { i=$v; break; }
+                     done
+                     if (( i < 0 )); then
+                         i=${#_cm_calc_ckeys[@]}
+                         _cm_calc_ckeys[i]=$text
+                         _cm_calc_cvals[i]=$(eval "$text" </dev/null 2>/dev/null)
+                     fi
+                     args+=(--sub "${_cm_calc_cvals[i]}") ;;
+                *) return 1 ;;
+            esac
+        done
+        REPLY=$(builtin printf '%s\0%s\0' "$2" "$3" | command complete-me "${args[@]}" 2>/dev/null)
+        st=$?
+    fi
+    return $st
+}
+
+# Enter on a calculation line prints its receipt instead of running it. Readline runs a
+# two-key macro: this widget decides whether the second key accepts the line.
+_complete_me_calc_enter() {
+    local map=$1 line=$READLINE_LINE REPLY row name v
+    local -a rows keep
+    if [[ -z ${COMPLETE_ME_NO_CALC-} && $line == *=* && $line != *$'\n'* ]] \
+        && [[ $line =~ ^[[:space:]]*[-+\(0-9.\$A-Za-z_] ]] \
+        && ! [[ $line =~ ^[[:space:]]*[A-Za-z_][A-Za-z0-9_.-]*[[:space:]]+[A-Za-z_./~] ]] \
+        && _cm_calc_run _calc-receipt "$line" "" && [[ -n $REPLY ]]; then
+        _cm_calc_ckeys=() _cm_calc_cvals=()
+        history -s -- "$line"
+        mapfile -t rows <<<"$REPLY"
+        # Bash 5.1+ clears the edited line before a bind -x widget runs: show it again.
+        if (( BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1] >= 501 )); then
+            local prompt=${PS1@P}
+            builtin printf '%s%s\n' "${prompt##*$'\n'}" "$line"
+        else
+            builtin printf '\n'
+        fi
+        for row in "${rows[@]}"; do
+            case ${row%%$'\t'*} in
+                ans) _cm_calc_answer=${row#*$'\t'} ;;
+                var) row=${row#*$'\t'}; name=${row%%$'\t'*}
+                     keep=()
+                     for v in "${_cm_calc_vars[@]}"; do [[ $v == "$name="* ]] || keep+=("$v"); done
+                     _cm_calc_vars=("${keep[@]}" "$name=${row#*$'\t'}") ;;
+                r) builtin printf '%s\n' "${row#r$'\t'}" ;;
+            esac
+        done
+        READLINE_LINE= READLINE_POINT=0
+        bind -m "$map" '"\e[27;6;13~": ""'
+        return
+    fi
+    _cm_calc_ckeys=() _cm_calc_cvals=()
+    bind -m "$map" '"\e[27;6;13~": accept-line'
+}
 if [[ -z ${COMPLETE_ME_NO_CALC-} ]]; then
     declare -gA _cm_calc_native
     for _cm_m in emacs vi-insert; do
@@ -504,6 +578,11 @@ if [[ -z ${COMPLETE_ME_NO_CALC-} ]]; then
                 bind -m "$_cm_m" '"\C-i": "\e[27;5;9~\e[27;6;9~"'
                 ;;
         esac
+        if bind -m "$_cm_m" -p 2>/dev/null | grep -qxF '"\C-m": accept-line'; then
+            bind -m "$_cm_m" -x "\"\\e[27;5;13~\": _complete_me_calc_enter $_cm_m"
+            bind -m "$_cm_m" '"\e[27;6;13~": accept-line'
+            bind -m "$_cm_m" '"\C-m": "\e[27;5;13~\e[27;6;13~"'
+        fi
     done
     unset _cm_m _cm_key
 fi

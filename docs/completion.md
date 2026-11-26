@@ -476,26 +476,69 @@ invocation with the quoted command in the editor. Review it, then press Enter to
 
 ## Calculator
 
-Enter an arithmetic expression ending in **=** and press **Tab**. For example, **2*34=**
-becomes **2*34=68** in the editor. Use **ans** for the latest Tab result in that shell session.
-Clear the working line with **Ctrl+C** when you want a fresh prompt.
+Type an arithmetic expression ending in **=** and press **Tab**. The answer appears after
+the equals sign: **2*34=** becomes **2*34=68**.
 
-To chain calculations on one line, leave a space after the answer and type an opening
-parenthesis. Press Tab there to insert the previous result. Continue with **/3)^2=** and
-press Tab again. In a chain, Tab also inserts the last answer after an operator or comma.
-A negative answer is parenthesized when inserted as an operand.
+### Chains
 
-Run standalone calculations with:
+A line can hold any number of steps. The number after each **=** is that step's answer and
+the first operand of the next step. Tab right after **=** works out the step before it. Tab
+after an operator, an opening parenthesis or a comma inserts the latest answer:
+
+    2+4=⇥*⇥=⇥-5=⇥     →   2+4=6*6=36-5=31
+
+A negative answer counts as one operand, so **2-5=-3^2=** is 9. Steps keep full precision
+between them. You can also start a new expression after an answer by typing a space, for
+example **2*34=68 (68/3)^2=**. **ans** is the latest answer, on the line or from an earlier
+Tab in the same shell session.
+
+### Receipt
+
+Press **Enter** on a calculation line to print a numbered receipt instead of running the
+line as a command. The line goes into shell history, and the prompt comes back empty:
+
+    > 2+4=6*6=36-5=31
+     1  2+4   = 6
+     2  6*6   = 36
+     3  36-5  = 31
+
+If you edit an answer by hand, the receipt still shows the correct value and adds
+**(line shows …)**. The chain continues from the number that is on the line. Enter only
+takes over a line that is a complete calculation. A command such as **git config a=b**,
+an assignment such as **FOO=1 cmd** or **x=5**, and any line the calculator cannot read
+run as usual.
+
+### Variables
+
+- **name := expr** assigns inside a step and shows in the receipt: **x:=2+4=⇥*x=⇥** gives
+  **x:=2+4=6*x=36**.
+- At the start of a chain, **x=2+4=⇥** assigns too. A plain **x=5** stays a shell
+  assignment.
+- **;** separates statements, and **name=expr;** assigns: **rate=0.5; 10*rate=⇥** gives 5.
+- Variables assigned on a line you submit with Enter stay available by bare name, such as
+  **x+1=**, for the rest of that shell session. They never change shell variables.
+- **$name** and **${name}** read a shell variable.
+- **$(command)** and backticks read the first number a command prints. For example,
+  **$(wc -l < notes.txt)/7=** works with **wc**, **awk**, **jq**, **pbpaste**, **curl** and any
+  other command that prints a number. **$((…))** is plain arithmetic.
+
+The shell resolves variables and runs commands itself, in your session with your functions.
+That happens only when the rest of the line is a valid calculation. Each command runs once
+per line: later Tabs and the receipt reuse the value from the first Tab. Fish has no
+backticks and uses **$(…)**.
+
+### Standalone
 
     complete-me calc 'sqrt(144) + log(1000, 10)'
     complete-me calc 'round(sin(rad(90))) + hypot(3, 4)'
     complete-me calc --last 68 '(ans/3)^2'
     complete-me calc '10! / (3! * 7!)'
+    complete-me calc --receipt 'x:=2+4=6*x=36-5=31'
 
 The calculator uses double-precision arithmetic. Power accepts **^** or **\*\*** and binds
 right-to-left. Division, modulo, and multiplication share precedence. Factorial binds before
 power. Trig takes radians, with **rad(x)** and **deg(x)** for conversion. Constants include
 **pi**, **tau**, and **e**. Scientific notation, square and cube roots, logarithms, rounding,
 and two-argument min/max and hypotenuse are supported. The standalone command reports invalid,
-undefined, or out-of-range results. Expressions are evaluated as numeric input. Set
-**COMPLETE_ME_NO_CALC=1** before loading the shell hooks to disable calculator Tab handling.
+undefined, or out-of-range results. Set **COMPLETE_ME_NO_CALC=1** before loading the shell
+hooks to turn off calculator Tab and Enter handling.

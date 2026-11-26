@@ -319,15 +319,72 @@ _complete_me_recipe_edit() {
 }
 
 _complete_me_calc_tab() {
-    local result
-    if [[ $LBUFFER == *[=+*/%^\(,-] ]]; then
-        if result=$(printf '%s\0%s\0' "$LBUFFER" "$RBUFFER" | command complete-me _calc-edit "${_cm_calc_answer-}"); then
-            typeset -g _cm_calc_answer=${result%%$'\t'*}
-            LBUFFER+=${result#*$'\t'}
-            return 0
-        fi
+    local REPLY
+    if [[ $LBUFFER == *[=+*/%^\(,-] ]] && _cm_calc_run _calc-edit "$LBUFFER" "$RBUFFER"; then
+        typeset -g _cm_calc_answer=${REPLY%%$'\t'*}
+        LBUFFER+=${REPLY#*$'\t'}
+        return 0
     fi
     zle "${_cm_calc_native[$KEYMAP]:-expand-or-complete}"
+}
+
+# Ask the calculator about LEFT/RIGHT (REPLY). When the line reads $vars or runs
+# $(commands), the binary names them (exit 3); they are resolved here, each command once
+# per line, and the question is asked again with the values.
+typeset -ga _cm_calc_vars _cm_calc_ckeys _cm_calc_cvals
+_cm_calc_run() {
+    local -a args=("$1" "${_cm_calc_answer-}")
+    local v row text st i
+    for v in "${_cm_calc_vars[@]}"; do args+=(--var "$v"); done
+    REPLY=$(builtin printf '%s\0%s\0' "$2" "$3" | command complete-me "${args[@]}" 2>/dev/null)
+    st=$?
+    if (( st == 3 )); then
+        for row in "${(@f)REPLY}"; do
+            text=${row#*$'\t'}
+            case ${row%%$'\t'*} in
+                var) [[ $text =~ '^[A-Za-z_][A-Za-z0-9_]*$' ]] || return 1
+                     args+=(--sub "${(P)text-}") ;;
+                cmd) i=${_cm_calc_ckeys[(Ie)$text]}
+                     if (( ! i )); then
+                         _cm_calc_ckeys+=("$text")
+                         _cm_calc_cvals+=("$(eval "$text" </dev/null 2>/dev/null)")
+                         i=${#_cm_calc_ckeys}
+                     fi
+                     args+=(--sub "${_cm_calc_cvals[i]}") ;;
+                *) return 1 ;;
+            esac
+        done
+        REPLY=$(builtin printf '%s\0%s\0' "$2" "$3" | command complete-me "${args[@]}" 2>/dev/null)
+        st=$?
+    fi
+    return st
+}
+
+# Enter on a calculation line prints its receipt instead of running it.
+_complete_me_calc_enter() {
+    local REPLY line=$BUFFER row name keep v
+    if [[ -z ${COMPLETE_ME_NO_CALC-} && $line == *=* && $line != *$'\n'* ]] \
+        && [[ $line =~ '^[[:space:]]*[-+(0-9.$A-Za-z_]' ]] \
+        && ! [[ $line =~ '^[[:space:]]*[A-Za-z_][A-Za-z0-9_.-]*[[:space:]]+[A-Za-z_./~]' ]] \
+        && _cm_calc_run _calc-receipt "$line" "" && [[ -n $REPLY ]]; then
+        _cm_calc_ckeys=() _cm_calc_cvals=()
+        print -rs -- "$line"
+        zle -I
+        for row in "${(@f)REPLY}"; do
+            case ${row%%$'\t'*} in
+                ans) typeset -g _cm_calc_answer=${row#*$'\t'} ;;
+                var) row=${row#*$'\t'}; name=${row%%$'\t'*}
+                     keep=()
+                     for v in "${_cm_calc_vars[@]}"; do [[ $v == $name=* ]] || keep+=("$v"); done
+                     _cm_calc_vars=("${keep[@]}" "$name=${row#*$'\t'}") ;;
+                r) print -r -- "${row#r$'\t'}" ;;
+            esac
+        done
+        BUFFER=
+        return 0
+    fi
+    _cm_calc_ckeys=() _cm_calc_cvals=()
+    zle "${_cm_calc_enter_native[$KEYMAP]:-accept-line}"
 }
 if [[ -z ${COMPLETE_ME_NO_CALC-} ]]; then
     typeset -gA _cm_calc_native
@@ -341,6 +398,16 @@ if [[ -z ${COMPLETE_ME_NO_CALC-} ]]; then
     for _cm_m in emacs viins main; do
         if [[ -n ${_cm_calc_native[$_cm_m]} ]]; then
             bindkey -M "$_cm_m" '^I' _complete_me_calc_tab
+        fi
+    done
+    # Enter: wrap whatever ^M runs now, so other plugins' accept-line wrappers still run.
+    typeset -gA _cm_calc_enter_native
+    zle -N _complete_me_calc_enter
+    for _cm_m in emacs viins vicmd main; do
+        _cm_key=${${(z)"$(bindkey -M $_cm_m '^M' 2>/dev/null)"}[-1]}
+        if [[ -n $_cm_key && $_cm_key != _complete_me_calc_enter && $_cm_key != undefined-key ]]; then
+            _cm_calc_enter_native[$_cm_m]=$_cm_key
+            bindkey -M "$_cm_m" '^M' _complete_me_calc_enter
         fi
     done
     unset _cm_m _cm_key

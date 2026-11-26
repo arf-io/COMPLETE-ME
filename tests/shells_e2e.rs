@@ -495,6 +495,45 @@ impl Env {
 }
 
 #[test]
+fn calculator_chains_on_every_tab_and_enter_prints_a_numbered_receipt() {
+    if !have("tmux") || !have("zsh") {
+        return;
+    }
+    let e = Env::new("receipt");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("shell");
+    for shell in ["fish", "zsh", "bash"] {
+        if !have(shell) {
+            continue;
+        }
+        let runtime = root.join(shell).join(format!("complete_me.{shell}"));
+        let (command, setup) = match shell {
+            "fish" => ("fish --no-config", format!("function fish_prompt; echo -n '> '; end; set -g fish_greeting; source {}", runtime.display())),
+            "zsh" => ("zsh -f -i", format!("PS1='> '; autoload -Uz compinit; compinit -u -D; source {}", runtime.display())),
+            _ => ("bash --norc --noprofile -i", format!("PS1='> '; source {}", runtime.display())),
+        };
+        let assign = if shell == "fish" { "set n 3" } else { "n=3" };
+        let out = e.cmd("zsh")
+            .env("HOME", &e.tmp)
+            .args(["-f", &harness("tmux_keys.zsh"), command, &setup,
+                "2+4=", "TAB", "*", "TAB", "=", "TAB", "-5=", "TAB", "ENTER",
+                assign, "ENTER", "x:=$(echo 7)*$n=", "TAB", "ENTER", "x+1=", "TAB", "ENTER",
+                "echo plain a=b", "ENTER"])
+            .output().unwrap();
+        let screen = String::from_utf8_lossy(&out.stdout);
+        let rows: Vec<&str> = screen.lines().map(str::trim_end).collect();
+        for expected in [
+            "> 2+4=6*6=36-5=31", " 1  2+4   = 6", " 2  6*6   = 36", " 3  36-5  = 31",
+            "> x:=$(echo 7)*$n=21", "in  $(echo 7)          → 7", "in  $n                 → 3",
+            " 1  x := $(echo 7)*$n  = 21", "> x+1=22", " 1  x+1  = 22",
+            "> echo plain a=b", "plain a=b",
+        ] {
+            assert!(rows.contains(&expected), "{shell}: missing {expected:?} in\n{screen}");
+        }
+        assert!(!screen.contains("not found") && !screen.contains("Unknown command") && !screen.contains("No matches"), "{shell}:\n{screen}");
+    }
+}
+
+#[test]
 fn calculator_tab_inserts_answers_and_remembers_them_in_each_editor() {
     if !have("python3") {
         return;
