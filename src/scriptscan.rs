@@ -33,12 +33,107 @@ fn expanded_width(s: &str) -> usize {
     w
 }
 
+/// Here-documents as (offset of `<<`, body). A linear scan: the equivalent backtracking regex
+/// takes minutes on large generated scripts (libtool, tkcon).
+fn heredocs(src: &str) -> Vec<(usize, &str)> {
+    const MAX_LINES: usize = 5000;
+    let bytes = src.as_bytes();
+    let mut out = vec![];
+    let mut pos = 0;
+    while let Some(rel) = src[pos..].find("<<") {
+        let start = pos + rel;
+        let mut i = start + 2;
+        if bytes.get(i) == Some(&b'-') {
+            i += 1;
+        }
+        while bytes.get(i).is_some_and(|b| *b == b' ' || *b == b'\t') {
+            i += 1;
+        }
+        if matches!(bytes.get(i), Some(b'\'' | b'"')) {
+            i += 1;
+        }
+        let tag_len = bytes[i..].iter().take_while(|b| b.is_ascii_alphanumeric() || **b == b'_').count();
+        let Some(nl) = src[i..].find('\n') else { break };
+        if tag_len == 0 {
+            pos = start + 2;
+            continue;
+        }
+        let tag = &src[i..i + tag_len];
+        let body_start = i + nl + 1;
+        let mut line_start = body_start;
+        let mut end = None;
+        for _ in 0..MAX_LINES {
+            if line_start > src.len() {
+                break;
+            }
+            let line_end = src[line_start..].find('\n').map_or(src.len(), |e| line_start + e);
+            // The terminator ends a line after the body's own newline.
+            if line_start > body_start && src[line_start..line_end].trim() == tag {
+                end = Some((line_start, line_end));
+                break;
+            }
+            line_start = line_end + 1;
+        }
+        match end {
+            Some((terminator, after)) => {
+                // Trailing blank lines before the terminator are not part of the body.
+                let region = &src[body_start..terminator];
+                let from = region.rfind(|c: char| !c.is_whitespace()).unwrap_or(0);
+                let cut = region[from..].find('\n').map_or(region.len(), |k| from + k);
+                out.push((start, &region[..cut]));
+                pos = after;
+            }
+            None => pos = start + 2,
+        }
+    }
+    out
+}
+
+/// Text of `echo "…usage…"` / `printf '…Usage…'` (with optional -e), escapes untouched.
+fn echoed_usage(src: &str) -> Vec<&str> {
+    let bytes = src.as_bytes();
+    let mut out = vec![];
+    let mut pos = 0;
+    while pos < src.len() {
+        let next = [src[pos..].find("echo").map(|i| (i, 4)), src[pos..].find("printf").map(|i| (i, 6))]
+            .into_iter()
+            .flatten()
+            .min();
+        let Some((rel, len)) = next else { break };
+        let word = pos + rel;
+        pos = word + 1;
+        let mut i = word + len;
+        let ws = |i: &mut usize| {
+            let from = *i;
+            while bytes.get(*i).is_some_and(u8::is_ascii_whitespace) {
+                *i += 1;
+            }
+            *i > from
+        };
+        if !ws(&mut i) {
+            continue;
+        }
+        if src[i..].starts_with("-e") {
+            let mut j = i + 2;
+            if ws(&mut j) {
+                i = j;
+            }
+        }
+        let Some(&quote) = bytes.get(i).filter(|b| matches!(b, b'\'' | b'"')) else { continue };
+        let Some(close) = src[i + 1..].find(quote as char).map(|c| i + 1 + c) else { continue };
+        let text = &src[i + 1..close];
+        if text.contains("Usage") || text.contains("usage") {
+            out.push(text);
+            pos = close + 1;
+        }
+    }
+    out
+}
+
 fn usage_blocks(src: &str, name: &str) -> String {
     let mut texts: Vec<String> = vec![];
     let self_line = fancy_regex::Regex::new(&format!(r"(?m)^\s+{}\s", fancy_regex::escape(name))).ok();
-    for m in find_all(re!(r#"(?sm)<<-?\s*['"]?(\w+)['"]?[^\n]*\n(.*?)\n\s*\1\s*$"#), src) {
-        let body = group(&m, 2);
-        let start = m.get(0).unwrap().start();
+    for (start, body) in heredocs(src) {
         let mut b = start.saturating_sub(120);
         while !src.is_char_boundary(b) {
             b -= 1;
@@ -52,8 +147,8 @@ fn usage_blocks(src: &str, name: &str) -> String {
             texts.push(body.to_string());
         }
     }
-    for m in find_all(re!(r#"(?s)(?:echo|printf)\s+(?:-e\s+)?(['"])((?:(?!\1).)*[Uu]sage(?:(?!\1).)*)\1"#), src) {
-        texts.push(group(&m, 2).replace("\\n", "\n"));
+    for text in echoed_usage(src) {
+        texts.push(text.replace("\\n", "\n"));
     }
     texts.join("\n\n")
 }
@@ -413,4 +508,87 @@ pub fn scan_python(src: &str, name: &str) -> Option<Command> {
         return None;
     }
     Some(cmd)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The regexes the linear scanners replaced, kept as the reference behaviour.
+    fn heredocs_regex(src: &str) -> Vec<(usize, String)> {
+        find_all(re!(r#"(?sm)<<-?\s*['"]?(\w+)['"]?[^\n]*\n(.*?)\n\s*\1\s*$"#), src)
+            .iter()
+            .map(|m| (m.get(0).unwrap().start(), group(m, 2).to_string()))
+            .collect()
+    }
+
+    fn echoed_regex(src: &str) -> Vec<String> {
+        find_all(re!(r#"(?s)(?:echo|printf)\s+(?:-e\s+)?(['"])((?:(?!\1).)*[Uu]sage(?:(?!\1).)*)\1"#), src)
+            .iter()
+            .map(|m| group(m, 2).to_string())
+            .collect()
+    }
+
+    pub(crate) fn same_as_regex(src: &str) {
+        let new: Vec<(usize, String)> = heredocs(src).into_iter().map(|(s, b)| (s, b.to_string())).collect();
+        assert_eq!(new, heredocs_regex(src), "heredocs in {src:?}");
+        let new: Vec<String> = echoed_usage(src).into_iter().map(str::to_string).collect();
+        assert_eq!(new, echoed_regex(src), "echo usage in {src:?}");
+    }
+
+    #[test]
+    fn linear_scanners_match_the_regexes_they_replaced() {
+        for src in [
+            "cat <<EOF\nUsage: tool [-a]\n  -a  all\nEOF\n",
+            "cat <<-'END'\n\tusage: x\n\tEND\nrest",
+            "cat << \"DOC\" > file\nline\n\n\nDOC\n",
+            "x <<EOF\nEOF\nmiddle\nEOF\n",
+            "x <<EOF\n\nEOF\n",
+            "x <<EOF\n   \nEOF\n",
+            "y=$((1<<2))\ncat <<A\nbody\n A \nnext <<B\nb\nB",
+            "cat <<EOF\nno end",
+            "<<\n",
+            "echo \"Usage: t [-h]\"\nprintf 'usage: %s\\n' x\necho -e \"Usage:\\n -a\"",
+            "echo 'no' ; echo \"usage\" ; necho 'Usage x'",
+            "printf -e'Usage'\necho -e  'usage: y'\necho \"unterminated usage",
+            "echo \"Usage: first\" 'usage: second'",
+            "",
+        ] {
+            same_as_regex(src);
+        }
+        for f in ["tests/fixtures/scripts/tool.sh", "tests/fixtures/scripts/tool.py"] {
+            same_as_regex(&std::fs::read_to_string(f).unwrap());
+        }
+    }
+
+    #[test]
+    fn large_generated_scripts_scan_quickly() {
+        // libtool- and tkcon-sized scripts took minutes with the backtracking regexes.
+        let mut src = String::from("#!/bin/sh\n");
+        for i in 0..1500 {
+            src.push_str(&format!("x=$((1<<{i}))\ncat <<EOF{i}\nline {i}\nEOF{i}\necho \"step {i} 'quoted'\"\n"));
+        }
+        src.push_str("cat <<NEVER\nunterminated\n");
+        let started = std::time::Instant::now();
+        let cmd = scan_shell(&src, "tool");
+        assert!(started.elapsed() < std::time::Duration::from_secs(5), "{:?}", started.elapsed());
+        drop(cmd);
+    }
+}
+
+#[cfg(test)]
+mod local_scripts {
+    /// Run by hand: CM_SCRIPTS=list-of-paths cargo test --lib local_scripts -- --ignored
+    #[test]
+    #[ignore]
+    fn real_scripts_scan_the_same_as_the_regexes() {
+        let Ok(list) = std::env::var("CM_SCRIPTS") else { return };
+        let mut n = 0;
+        for path in std::fs::read_to_string(list).unwrap().lines() {
+            let Ok(bytes) = std::fs::read(path) else { continue };
+            super::tests::same_as_regex(&String::from_utf8_lossy(&bytes));
+            n += 1;
+        }
+        eprintln!("compared {n} scripts");
+    }
 }
