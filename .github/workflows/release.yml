@@ -250,10 +250,23 @@ jobs:
           mv release/RELEASE_NOTES.md notes.md
           flags=()
           case "$VERSION" in *-*) flags+=(--prerelease) ;; esac
-          # Creating the release also creates the tag, at the commit that was tested.
+          # The release is created as a draft with every file attached, then
+          # published. Publishing creates the tag at the tested commit, so a failed
+          # upload leaves no tag behind and the next push tries again.
           gh release create "$TAG" release/* \
             --repo "$GITHUB_REPOSITORY" \
+            --draft \
             --target "$GITHUB_SHA" \
             --title "$RELEASE_TITLE $VERSION" \
             --notes-file notes.md \
             "${flags[@]}"
+          id="$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate \
+            --jq ".[] | select(.draft and .tag_name == \"$TAG\") | .id" | sort -n | tail -n 1)"
+          test -n "$id"
+          expected="$(find release -type f | wc -l | tr -d ' ')"
+          attached="$(gh api "repos/$GITHUB_REPOSITORY/releases/$id" --jq '.assets | length')"
+          if [ "$attached" != "$expected" ]; then
+            echo "::error::draft release has $attached assets, expected $expected; leaving it unpublished"
+            exit 1
+          fi
+          gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$id" -F draft=false
