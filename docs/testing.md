@@ -41,8 +41,7 @@ erases earlier container registrations and verifies that native arguments and li
 GitHub Actions checks the workflow files with `actionlint` and runs the test matrix on Linux and
 macOS. The browser demo workflow runs on site changes in pull requests and pushes to `main`.
 It checks the recorded shell comparison in Chromium,
-including Tab markers, replay, offline example switching, and the narrow layout. The existing
-Forgejo workflow runs on its configured host runner.
+including Tab markers, replay, offline example switching, and the narrow layout.
 
 To refresh the generated fish and Bash snapshots after an intentional renderer change, run:
 
