@@ -8,7 +8,7 @@ COMPLETE-ME generates missing completions from command help, manual pages, and s
 
 Completion works in the middle of a command, too. Press Tab inside an SSH identity-file option and COMPLETE-ME can fill the path while preserving the destination you already typed. Use complete-me doctor to inspect the shell integration or complete-me explain --completion to see which lookup ran, which scope it used, and what it returned.
 
-The project is written in Rust and licensed under MIT. The source, installer, documentation, and issue tracker are available on GitHub. The shell test matrix covers Bash, zsh, and fish on Linux and macOS. The project publishes its verification matrix and the scope of its independent security review.
+The project is written in Rust and licensed under MIT. The source, installer, documentation, and issue tracker are available on GitHub. The shell test matrix covers Bash, zsh, and fish on Linux and macOS. The project publishes its verification matrix and the scope of its security review.
 
 #About COMPLETE-ME
 

@@ -1,11 +1,8 @@
-# Independent security review of Proxmox backup and S3 completion
+# Security review of Proxmox backup and S3 completion
 
-The initial static review examined `3fcdc9ec10cf8e69ccd455fca0486dbfe40f1f41` against
-`f6e3a74`. A separate Codex CLI session running GPT-6.2-Sol read an exported source snapshot.
-The reviewer had a read-only remit, used source inspection, and received the change and its
-verification scope without the implementation conversation or production account data. Review
-coordination used tmux and the Party Line. This repository record captures the findings and
-their disposition.
+This is a source review of the Proxmox backup and restore and S3 completion changes. The table
+lists the findings and how each was fixed. It is not an external audit, and the last section says
+what it does not cover.
 
 | Severity | Finding | Remediation and evidence |
 |---|---|---|
@@ -25,8 +22,7 @@ and the [PBS backend activation code](https://github.com/proxmox/pve-storage/blo
 
 ## Follow-up
 
-The reviewer checked `88ad3a1af72ccdf28612f214779e5e1d98177264` and identified four remaining
-cases. Commit `307c5c2ee98dc7ef5b904c223562845bc975dd1c` addresses them.
+A second pass on the fixed code found four remaining cases. A follow-up change addressed them.
 
 | Severity | Follow-up finding | Remediation and evidence |
 |---|---|---|
@@ -35,12 +31,11 @@ cases. Commit `307c5c2ee98dc7ef5b904c223562845bc975dd1c` addresses them.
 | Medium | A directory lookup could encounter a symlink or automount even after checking the configured storage mount. | The Linux reader opens each directory without following symlinks or triggering automounts. Directory descriptors pin the mounts while the reader checks their live identities. The reader skips stacked mounts, mounts below the backup storage root, and network archives in offline mode. Linux tests exercise real directory reads and symlink rejection. |
 | Low | Directory archive completion could offer a notes sidecar. | Directory candidates match exact native archive and compression extensions. Fixtures include a notes sidecar and an archive name with a trailing dot. |
 
-The follow-up review confirmed both fish fixes and identified two refinements for the directory
-reader. Commit `7bfcd490c3616620a2ad38e23b2645a1fea09e54` rejects malformed suffixes and uses
-Linux `O_PATH` for discovery. Commit `aaf9bc6800ffebdb9a622197cd4da8fc3f9a073c` pins crossed
+The third pass confirmed both fish fixes and found two refinements for the directory reader. One
+change rejects malformed suffixes and uses Linux `O_PATH` for discovery. Another pins crossed
 mounts, rejects ambiguity, and checks the mount's live device and source before advancing. See
 the [Linux open documentation](https://man7.org/linux/man-pages/man2/open.2.html).
-The reviewer rechecked the final mount change and closed the stacked-mount finding.
+The final mount change was rechecked and the stacked-mount finding is closed.
 
 ## Verification boundary
 

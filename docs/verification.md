@@ -38,9 +38,9 @@ editor tests.
 | S3 objects and prefixes | Tests verify the single bounded listing, bucket and expected-owner scope, offline and unsupported selector behavior, and insertion of an object with a space in Bash, zsh, and fish. | Verify listing and denied access with a disposable bucket and a restricted AWS profile. |
 | Vultr, Hugging Face, Lambda Cloud, and DreamHost | Tests verify strict query arguments, offline cache behavior, credentials on stdin, and withholding sensitive DNS values. | Account-backed read checks and shaping against supported CLI versions. |
 | Agent integrations | Tests register fake executables that fail if launched, exercise model and session lookup and generated completions, and check that transcript titles stay out of results. | A version matrix against installed agent CLIs and fresh user configuration. |
-| Rendering and process lifetime | Bash, zsh and fish tests verify insertion and quoting, source generated shell definitions, and assert subprocess cancellation. | Include PTY and multi-shell cases in the independent review. |
+| Rendering and process lifetime | Bash, zsh and fish tests verify insertion and quoting, source generated shell definitions, and assert subprocess cancellation. | Include PTY and multi-shell cases in a further review. |
 
-## Independent red-team review
+## Red-team review
 
 The [November 21, 2026 source review](security-review.md) covers Proxmox backup and restore, S3
 object completion, and the shared boundaries they use.
