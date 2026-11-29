@@ -1,6 +1,6 @@
 # COMPLETE-ME
 
-[![Test](https://github.com/arf-io/COMPLETE-ME/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/arf-io/COMPLETE-ME/actions/workflows/test.yml) [![Provider verification](https://github.com/arf-io/COMPLETE-ME/actions/workflows/verification.yml/badge.svg?branch=main)](https://github.com/arf-io/COMPLETE-ME/actions/workflows/verification.yml)
+[![ci](https://github.com/arf-io/COMPLETE-ME/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/arf-io/COMPLETE-ME/actions/workflows/ci.yml) [![Provider verification](https://github.com/arf-io/COMPLETE-ME/actions/workflows/verification.yml/badge.svg?branch=main)](https://github.com/arf-io/COMPLETE-ME/actions/workflows/verification.yml)
 
 **Your shell can finish that.** COMPLETE-ME adds Tab completion for flags, subcommands, and live
 values in Bash, zsh, and fish. One Rust binary generates missing command completions and draws
@@ -364,6 +364,10 @@ tmux server for stateful tests. Provider fixtures cover services that require th
 or login. The GitHub workflow runs on Linux and macOS. A separate hosted workflow exercises a
 disposable Docker Compose project and the Linux help sandbox. See [testing](docs/testing.md) for
 the full matrix, opt-in commands, and coverage measurement.
+
+## Releases
+
+Every push to `main` reads the version in `Cargo.toml`; if the tag `v<version>` does not exist yet, the release workflow runs the tests, builds Linux and macOS packages with checksums, and publishes the tag and a GitHub release with notes from the commit subjects since the previous tag. If the tag exists, nothing happens, so raising the version number is how you cut a release.
 
 ## License
 
