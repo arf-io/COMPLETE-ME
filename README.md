@@ -233,14 +233,17 @@ Bouke; see `THIRD_PARTY.md`) and then kept going:
 - It refuses what it can't translate faithfully (`select`, `coproc`, `declare -A`, extglobs,
   `set -e`, `read -t`) rather than guess.
 
-**Safety check.** If the line deletes without asking, pipes a download into a shell, uses `sudo`,
-writes to a disk or `/etc`, force-pushes, or `eval`s something, it stops and tells you why before
-anything runs. Enter runs it; ctrl-c doesn't.
+**Safety check.** The check applies only to lines that were translated from Bash. If such a line
+deletes without asking, pipes a download into a shell, uses `sudo`, writes to a disk or `/etc`,
+force-pushes, or `eval`s something, it stops and tells you why before anything runs. Enter runs
+it; ctrl-c doesn't. The check is a list of 18 patterns, so it catches those known shapes and
+nothing else. A line that is already valid fish runs at once and is not checked.
 Turn it off with `set -U complete_me_no_bash 1`.
 
 ### Explain anything
-alt-x on any command line describes each flag in it. `tar -xzvf` reads back as extract, gzip,
-verbose, archive file, which is finally what it means.
+alt-x on any command line describes each flag in it, using the command's own `--help` or man
+page output. `tar -xzvf a.tgz` lists `-x`, `-z`, `-v` and `-f` with their descriptions. The
+wording comes from the installed tool, so it differs between BSD and GNU `tar`.
 
 ### Aliases that keep their completions
 ```fish
