@@ -22,7 +22,7 @@ jobs:
       COMPLETE_ME_TEST_DOCKER: "1"
       COMPLETE_ME_TEST_DOCKER_HOST: unix:///var/run/docker.sock
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
       - run: docker compose version
@@ -32,7 +32,7 @@ jobs:
     env:
       COMPLETE_ME_TEST_PODMAN: "1"
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
       - run: sudo apt-get update && sudo apt-get install -y podman
@@ -46,7 +46,7 @@ jobs:
     env:
       COMPLETE_ME_TEST_SANDBOX: "1"
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
       - run: sudo apt-get update && sudo apt-get install -y bubblewrap
@@ -56,7 +56,7 @@ jobs:
     env:
       COMPLETE_ME_TEST_KUBE_CONTEXT: kind-complete-me
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
       - name: Install verified kind and kubectl
