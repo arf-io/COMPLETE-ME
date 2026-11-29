@@ -1,18 +1,23 @@
-name: Test
+name: ci
 on:
   push:
   pull_request:
   workflow_dispatch:
+  # The release workflow calls this one, so a release runs exactly these tests.
+  workflow_call:
 
 permissions:
   contents: read
+
+env:
+  CARGO_TERM_COLOR: always
 
 jobs:
   workflow-lint:
     name: Workflow lint
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
       - name: Check GitHub Actions workflows
@@ -25,17 +30,30 @@ jobs:
           "$RUNNER_TEMP/actionlint" -color
 
   test:
+    name: Test (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04, macos-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
     env:
       COMPLETE_ME_REQUIRE_TEST_TOOLS: "1"
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+      - name: Cache cargo registry and build output
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: cargo-${{ runner.os }}-${{ runner.arch }}-ci-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            cargo-${{ runner.os }}-${{ runner.arch }}-ci-
       - name: Install Linux shell test tools
         if: runner.os == 'Linux'
         run: |
@@ -47,9 +65,17 @@ jobs:
         run: |
           brew install bash fish zsh tmux bash-completion@2
           brew --prefix | sed 's|$|/bin|' >> "$GITHUB_PATH"
+      # No test is skipped by name. The tests in tests/real_services.rs that need
+      # Docker, Podman, a Kubernetes cluster or the Linux sandbox return early
+      # unless their COMPLETE_ME_TEST_* variable is set, and none is set here.
+      # The real-services workflow sets them on a Linux runner that has those
+      # tools. Live provider checks against Proxmox, AWS and similar services need
+      # accounts a hosted runner does not have; they are covered by fixtures.
       - name: Shell syntax and full test suite
         run: |
           make check
           cargo test --locked --release
+      # The repository has no rustfmt check: `cargo fmt --check` does not pass on
+      # the current source, so formatting is not enforced here.
       - name: Clippy
         run: cargo clippy --locked --release --all-targets -- -D warnings
