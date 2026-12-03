@@ -1,3 +1,5 @@
+<img src="assets/logo.svg" alt="" width="88" height="88">
+
 # COMPLETE-ME
 
 [![ci](https://github.com/arf-io/COMPLETE-ME/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/arf-io/COMPLETE-ME/actions/workflows/ci.yml) [![Provider verification](https://github.com/arf-io/COMPLETE-ME/actions/workflows/verification.yml/badge.svg?branch=main)](https://github.com/arf-io/COMPLETE-ME/actions/workflows/verification.yml)
