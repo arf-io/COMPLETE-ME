@@ -15,6 +15,7 @@ macro_rules! catalog {
 }
 
 catalog! {
+    "eslogger", "Endpoint Security events", "eslogger ex", "Installed macOS event list";
     "git", "Config keys", "git config get user.", "Selected Git config and installed Git key catalog";
     "git", "Current config value", "git config set --global user.email ", "Selected Git config, for permitted preferences";
     "git", "Revisions and revision ranges", "git log trunk..fea", "Local heads, tags and remote-tracking refs";
@@ -87,7 +88,7 @@ pub(super) fn run(args: &[String], structured: bool) -> i32 {
     let tool = match args {
         [] => None,
         [tool] if SLOTS.iter().any(|slot| slot.tool == tool) => Some(tool.as_str()),
-        _ => { eprintln!("usage: complete-me live --coverage [--json] [git|docker|podman|proxmox|zfs|kube|aws|cloud|agents]"); return 2; }
+        _ => { eprintln!("usage: complete-me live --coverage [--json] [git|docker|podman|proxmox|zfs|kube|aws|cloud|agents|eslogger]"); return 2; }
     };
     let slots = SLOTS.iter().filter(|slot| tool.is_none_or(|tool| slot.tool == tool));
     let limits = LIMITS.iter().filter(|(name, _, _)| tool.is_none_or(|tool| *name == tool));

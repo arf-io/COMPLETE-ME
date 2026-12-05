@@ -2195,3 +2195,34 @@ fn a_program_typed_by_its_path_uses_the_completions_for_its_name() {
     let got = e.zsh(&line, None);
     assert!(got.iter().any(|(_, w)| w == "listnetworks"), "zsh: {got:?}");
 }
+
+#[test]
+fn generated_file_options_complete_link_names_and_linked_directories() {
+    let e = Env::new("file-links");
+    e.executable("linktool", "exit 0");
+    let model = parse::parse_help("Options:\n  --input FILE  Input file\n", "linktool", "help");
+    let dir = e.tmp.join("cache/complete-me");
+    std::fs::write(dir.join("fish/linktool.fish"), render::fish(&model).unwrap()).unwrap();
+    std::fs::write(dir.join("bash/linktool"), render::bash(&model).unwrap()).unwrap();
+    std::fs::write(dir.join("zsh/linktool.zsh"), render::zsh(&model).unwrap()).unwrap();
+    std::fs::create_dir(e.tmp.join("original")).unwrap();
+    std::fs::write(e.tmp.join("original/data"), "").unwrap();
+    std::fs::hard_link(e.tmp.join("original/data"), e.tmp.join("link-hard")).unwrap();
+    std::os::unix::fs::symlink("original/data", e.tmp.join("link-sym")).unwrap();
+    std::os::unix::fs::symlink("original", e.tmp.join("link-dir")).unwrap();
+    for shell in ["fish", "bash", "zsh"].into_iter().filter(|s| have(s)) {
+        for (prefix, expected) in [("link-", &["link-hard", "link-sym"][..]), ("link-dir/d", &["link-dir/data"][..])] {
+            let line = format!("linktool --input {prefix}");
+            let candidates = match shell {
+                "fish" => e.fish(&line),
+                "bash" => e.bash(&line, &[], None, false),
+                _ => e.zsh(&line, None).into_iter().map(|(_, v)| v).collect(),
+            };
+            for name in expected {
+                // zsh's _files passes only the basename to compadd after a slash.
+                let shown = if shell == "zsh" { name.rsplit('/').next().unwrap() } else { name };
+                assert!(candidates.iter().any(|v| v == shown || v == name), "{shell}: {line}: {candidates:?}");
+            }
+        }
+    }
+}

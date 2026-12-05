@@ -242,3 +242,24 @@ fn a_command_over_the_time_limit_is_skipped_and_remembered() {
     assert!(stdout.contains(&format!("0 generated, {} up to date", timed_out.len())), "{stdout}");
     let _ = std::fs::remove_dir_all(&fx.root);
 }
+
+#[test]
+fn executable_links_generate_under_each_invoked_name() {
+    let fx = Fx::new("links");
+    let bin = fx.root.join("a");
+    link("beta", &bin.join("beta-sym"));
+    std::fs::hard_link(bin.join("beta"), bin.join("beta-hard")).unwrap();
+    link("missing", &bin.join("beta-dangling"));
+    link("beta-loop", &bin.join("beta-loop"));
+    let out = fx.cmd(&["gen", "--all-on-path", "--force", "--quick"]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let report = fx.report();
+    for name in ["beta", "beta-sym", "beta-hard"] {
+        assert_eq!(report[name], "generated");
+        let model: serde_json::Value = serde_json::from_slice(&std::fs::read(fx.cache(&format!("json/{name}.json"))).unwrap()).unwrap();
+        assert_eq!(model["name"], name);
+        assert!(model["options"].as_array().unwrap().iter().any(|o| o["shorts"] == serde_json::json!(["b"])));
+    }
+    assert!(!report.contains_key("beta-dangling"));
+    assert!(!report.contains_key("beta-loop"));
+}

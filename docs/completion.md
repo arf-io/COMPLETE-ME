@@ -610,3 +610,23 @@ power. Trig takes radians, with **rad(x)** and **deg(x)** for conversion. Consta
 and two-argument min/max and hypotenuse are supported. The standalone command reports invalid,
 undefined, or out-of-range results. Set **COMPLETE_ME_NO_CALC=1** before loading the shell
 hooks to turn off calculator Tab and Enter handling.
+
+## Links and macOS command coverage
+
+A symbolic link to an executable and a hard link to it each get completions under the
+name you type. A command reached through a link can have its own help and manual.
+Dangling links, link loops, directories and files without an executable bit are skipped
+during command discovery. In file argument slots, Tab offers hard-linked files and
+symbolic links by name and can continue inside a linked directory.
+
+For Apple tools, inspect the installed version with `complete-me show --quick security`.
+For example, `security list-keychains -d` takes a preference domain, and
+`security find-certificate -c` takes a name. `eslogger ex<Tab>` offers event names
+from the Mac's own `/usr/bin/eslogger --list-events` output. `eslogger --format`
+offers `json`; `--select` takes a path prefix on versions that advertise it.
+
+Shell-native completions, manual pages, help output and script declarations supply
+different kinds of information. A program with no discoverable flags or verbs can
+still take a filename through ordinary shell completion. Runtime values such as account
+objects or service identifiers need a provider. Bulk generation records the outcome
+for each command in `~/.cache/complete-me/log/gen-all.tsv`.

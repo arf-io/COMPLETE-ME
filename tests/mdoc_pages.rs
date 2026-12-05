@@ -186,3 +186,67 @@ fn subcommands_known_from_help_are_still_probed() {
     assert_eq!(flags(sub(&model, "compare")), vec!["-a", "-D", "-@", "-c", "-d"]);
     assert!(flags(&model).contains(&"-q".to_string()));
 }
+
+#[test]
+fn plain_list_command_signatures_own_their_nested_flags() {
+    let page = r#".Dd December 5, 2026
+.Sh NAME
+.Nm settings
+.Sh SYNOPSIS
+.Nm
+.Op Ar command
+.Sh OPTIONS
+.Bl -tag
+.It Fl h
+Show help.
+.El
+.Sh "SETTINGS COMMANDS"
+.Bl -item
+.It
+.Nm list-items
+.Op Fl d Ar user Ns | Ns Ar system
+.Bl -item
+.It
+.Bl -tag
+.It Fl d Ar user Ns | Ns Ar system
+Choose a domain.
+.El
+.El
+.It
+.Nm show-item
+.Op Fl h Ar level
+.Bl -item
+.It
+.Bl -tag
+.It Fl h Ar level
+Choose detail level.
+.El
+.El
+.El
+"#;
+    let mut m = complete_me::mdoc::parse(page, "settings").unwrap();
+    let flat = complete_me::parse::parse_help("Options:\n  -h LEVEL  Detail\n  -d DOMAIN  Domain\n", "settings", "man");
+    complete_me::mdoc::add_missing(&mut m, flat);
+    assert_eq!(m.options.len(), 1);
+    assert_eq!(m.option("-h").unwrap().arg, None);
+    assert_eq!(m.subcommands["list-items"].option("-d").unwrap().values.len(), 2);
+    assert_eq!(m.subcommands["show-item"].option("-h").unwrap().arg.as_deref(), Some("level"));
+    assert!(m.subcommands["show-item"].option("-d").is_none());
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn installed_apple_commands_expose_scoped_options_and_events() {
+    let model = complete_me::probe::gather("security", true).unwrap();
+    assert!(model.option("-d").is_none());
+    assert_eq!(model.option("-h").unwrap().arg, None);
+    let domains = &model.subcommands["list-keychains"].option("-d").unwrap().values;
+    assert!(domains.iter().any(|(v, _)| v == "system"));
+    assert!(model.subcommands["find-certificate"].option("-c").is_some());
+
+    let logger = complete_me::probe::gather("eslogger", true).unwrap();
+    assert!(logger.option("--list-events").is_some());
+    assert!(logger.option("--format").unwrap().arg.is_some());
+    let events = complete_me::live::candidates(&["/usr/bin/eslogger".into()], "ex");
+    assert!(events.iter().any(|(v, _)| v == "exec"), "{events:?}");
+}

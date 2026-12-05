@@ -17,6 +17,7 @@ mod container_options;
 mod containers;
 mod coverage;
 mod devices;
+mod eslogger;
 mod git;
 mod git_config;
 pub(crate) mod kube;
@@ -419,7 +420,7 @@ pub(crate) fn has_provider(tool: &str) -> bool {
             | "task"
             | "proxmox" | "pct" | "qm" | "pvesm" | "vzdump" | "qmrestore" | "zfs" | "zpool" | "zfs-path"
             | "dd" | "hexdump" | "tcpdump" | "tshark" | "wireshark" | "ip" | "route" | "nmap"
-            | "log"
+            | "log" | "eslogger"
     )
 }
 
@@ -433,6 +434,7 @@ fn dispatch(words: &[String], current: &str, right: &str, fish: bool) -> Rows {
         "proxmox" => proxmox::shortcut(rest, current),
         "zfs-path" => zfs::path_candidates(rest, current),
         "dd" => devices::candidates(rest, current),
+        "eslogger" => eslogger::candidates(words, current),
         "tcpdump" | "tshark" | "wireshark" | "ip" | "route" | "nmap" => network::candidates(tool, rest, current),
         "pct" | "qm" | "pvesm" | "vzdump" | "qmrestore" | "zfs" | "zpool" => {
             proxmox::candidates(proxmox::Endpoint::local(), tool, rest, current)

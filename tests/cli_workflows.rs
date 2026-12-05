@@ -244,3 +244,28 @@ fn aliases_preserve_unmanaged_functions_and_round_trip_managed_definitions() {
     assert!(!fish.join("hello-lab.fish").exists());
     assert!(!f.check(&["alias", "--list"], 0).contains("hello-lab"));
 }
+
+#[test]
+fn reinstall_updates_a_moved_runtime_and_preserves_other_shell_setup() {
+    let f = Fixture::new();
+    let bash = f.dir.join(".bashrc");
+    let zsh = f.dir.join(".zshrc");
+    let other = "source /some/other/plugin  # complete-me";
+    std::fs::write(&bash, format!("{other}\n(( BASH_VERSINFO[0] >= 4 )) && [ -f '/moved/shell/bash/complete_me.bash' ] && source '/moved/shell/bash/complete_me.bash'  # complete-me\n")).unwrap();
+    std::fs::write(&zsh, format!("{other}\n")).unwrap();
+    for _ in 0..2 {
+        let out = Command::new("bash").arg(concat!(env!("CARGO_MANIFEST_DIR"), "/install.sh"))
+            .args(["--yes", "--no-deps", "--shells", "bash,zsh", "--binary", env!("CARGO_BIN_EXE_complete-me")])
+            .env("HOME", &f.dir).env("XDG_CONFIG_HOME", f.dir.join("config")).env("XDG_CACHE_HOME", f.dir.join("cache"))
+            .output().unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    }
+    for (rc, name) in [(bash, "bash"), (zsh, "zsh")] {
+        let content = std::fs::read_to_string(rc).unwrap();
+        let runtime = format!("/shell/{name}/complete_me.{name}");
+        assert_eq!(content.lines().filter(|line| line.contains(&runtime)).count(), 1);
+        assert!(content.lines().any(|line| line == other));
+        assert!(!content.contains("/moved/"));
+        if name == "bash" { assert!(content.contains("(( BASH_VERSINFO[0] >= 4 )) && [ -f ")); }
+    }
+}

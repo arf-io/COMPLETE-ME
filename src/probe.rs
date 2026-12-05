@@ -8,6 +8,7 @@
 //! - macOS: sandbox-exec (Seatbelt). No network or Unix sockets, no writes except /dev/null
 //!   and a private temp dir, no Mach service lookups, no IOKit, no Apple Events, no signals
 //!   to other processes. Deny-listed commands and scripts are still never run there.
+//!
 //! Without a sandbox, binaries get `--help` only if they are not on the deny list, and
 //! scripts are read, never run. The target is never run bare, and never with -h or -?.
 

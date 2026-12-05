@@ -471,7 +471,8 @@ fn scan(src: &str, name: &str) -> Page {
         }
     }
 
-    for line in &lines {
+    let mut lines = lines.iter().peekable();
+    while let Some(line) = lines.next() {
         if let Some(target) = xo {
             match line {
                 Line::Macro(m, args) => {
@@ -550,13 +551,30 @@ fn scan(src: &str, name: &str) -> Page {
                     }
                     let depth = stack.len();
                     let Some(list) = stack.last() else { continue };
-                    if !list.headed {
-                        continue;
-                    }
                     let mut item = Item { section: section.clone(), depth, owner: list.owner, ..Default::default() };
                     oo = false;
                     let open_xo = args.iter().any(|a| a == "Xo") && !args.iter().any(|a| a == "Xc");
-                    head_words(args, &mut item.head, &mut oo);
+                    if list.headed {
+                        head_words(args, &mut item.head, &mut oo);
+                    } else {
+                        // Some manuals put each command's signature after an empty .It in
+                        // a plain list. Its nested lists still belong to that command.
+                        let Some(Line::Macro(m, names)) = lines.peek() else { continue };
+                        if depth != 1 || !args.is_empty() || !commandish(&section)
+                            || !matches!(m.as_str(), "Nm" | "Cm") || !names.first().is_some_and(|n| verb_name(n))
+                        {
+                            continue;
+                        }
+                        head_words(&[std::slice::from_ref(m), names.as_slice()].concat(), &mut item.head, &mut oo);
+                        lines.next();
+                        while let Some(Line::Macro(m, args)) = lines.peek() {
+                            if !matches!(m.as_str(), "Op" | "Ar" | "Pa" | "Oo" | "Oc" | "Fl") {
+                                break;
+                            }
+                            head_words(&[std::slice::from_ref(m), args.as_slice()].concat(), &mut item.head, &mut oo);
+                            lines.next();
+                        }
+                    }
                     item.verb_like = starts_verb(&item.head);
                     let idx = items.len();
                     items.push(item);
@@ -965,11 +983,16 @@ pub fn add_missing(base: &mut Command, other: Command) {
     }
     for o in other.options {
         let fl = o.flags();
-        if fl.iter().any(|f| base.option(f).is_some()) {
-            let mut c = Command::new(&base.name);
-            c.takes_files = base.takes_files;
-            c.options.push(o);
-            base.merge(c);
+        if let Some(flag) = fl.iter().find(|f| base.option(f).is_some()) {
+            // A verb can reuse a global switch with a different argument. Keep the
+            // global signature from the structured page when merging flattened text.
+            let global = base.option_mut(flag).unwrap();
+            for alias in fl.iter().filter(|f| !known.contains(*f)) {
+                push_flag(global, alias);
+            }
+            if global.desc.is_empty() {
+                global.desc = o.desc;
+            }
         } else if !fl.iter().any(|f| known.contains(f)) {
             base.options.push(o);
         }
