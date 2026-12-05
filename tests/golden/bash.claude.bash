@@ -16,15 +16,24 @@ _complete_me_claude() {
         '|--agents') mapfile -t COMPREPLY < <(compgen -f -- "$value"); compopt -o filenames 2>/dev/null || true;;
         '|--autocompact') mapfile -t COMPREPLY < <(compgen -W 'auto tokens' -- "$value");;
         '|--cloud') mapfile -t COMPREPLY < <(compgen -W 'description session_id url' -- "$value");;
+        '|-d') COMPREPLY=();;
+        '|--debug') COMPREPLY=();;
         '|--debug-file') mapfile -t COMPREPLY < <(compgen -f -- "$value"); compopt -o filenames 2>/dev/null || true;;
         '|--effort') COMPREPLY=();;
         '|--input-format') mapfile -t COMPREPLY < <(compgen -W 'text stream-json' -- "$value");;
+        '|-n') COMPREPLY=();;
+        '|--name') COMPREPLY=();;
         '|--output-format') mapfile -t COMPREPLY < <(compgen -W 'text json stream-json' -- "$value");;
         '|--permission-mode') mapfile -t COMPREPLY < <(compgen -W 'acceptEdits auto bypassPermissions manual dontAsk plan' -- "$value");;
         '|--permission-prompts') mapfile -t COMPREPLY < <(compgen -W 'host none' -- "$value");;
         '|--plugin-dir') mapfile -t COMPREPLY < <(compgen -f -- "$value"); compopt -o filenames 2>/dev/null || true;;
+        '|--plugin-url') COMPREPLY=();;
         '|--prompt-suggestions') mapfile -t COMPREPLY < <(compgen -W 'true false 1 0 yes no on off' -- "$value");;
+        '|--remote-control') COMPREPLY=();;
+        '|--session-id') COMPREPLY=();;
         '|--system-prompt-snapshot') mapfile -t COMPREPLY < <(compgen -W 'on off' -- "$value");;
+        '|-w') COMPREPLY=();;
+        '|--worktree') COMPREPLY=();;
             *) return;;
         esac
         compopt +o default +o bashdefault 2>/dev/null || true

@@ -280,34 +280,240 @@ function __complete_me_calc_tab
     set -l left (string sub -l $cursor -- "$buffer")
     string match -qr '[=+*/%^(,-]$' -- "$left"; or return 1
     set -l right (string sub -s (math "$cursor + 1") -- "$buffer")
-    set -l reply (printf '%s\0%s\0' "$left" "$right" | command complete-me _calc-edit "$__complete_me_calc_answer" | string split -m 1 \t)
+    set -l out (__complete_me_calc_run _calc-edit "$left" "$right")
+    test $status -eq 0; or return 1
+    set -l reply (string split -m 1 \t -- "$out[1]")
     set -q reply[2]; or return 1
     set -g __complete_me_calc_answer "$reply[1]"
     commandline -i -- "$reply[2]"
     return 0
 end
 
+# Ask the calculator about LEFT/RIGHT. When the line reads $vars or runs $(commands), the
+# binary names them (exit 3); they are resolved here, each command once per line, and the
+# question is asked again with the values.
+function __complete_me_calc_run -a sub left right
+    set -l args $sub "$__complete_me_calc_answer"
+    for v in $__complete_me_calc_vars
+        set -a args --var $v
+    end
+    set -l out (printf '%s\0%s\0' "$left" "$right" | command complete-me $args 2>/dev/null)
+    set -l st $status
+    if test $st -eq 3
+        for row in $out
+            set -l kv (string split -m 1 \t -- $row)
+            switch "$kv[1]"
+                case var
+                    set -l name $kv[2]
+                    if string match -qr '^[A-Za-z_][A-Za-z0-9_]*$' -- "$name"; and set -q $name
+                        set -a args --sub (string join ' ' -- $$name | string collect --allow-empty)
+                    else
+                        set -a args --sub ''
+                    end
+                case cmd
+                    set -l i (contains -i -- "$kv[2]" $__complete_me_calc_ckeys)
+                    if test -z "$i"
+                        set -ga __complete_me_calc_ckeys "$kv[2]"
+                        set -ga __complete_me_calc_cvals (eval $kv[2] </dev/null 2>/dev/null | string collect --allow-empty)
+                        set i (count $__complete_me_calc_ckeys)
+                    end
+                    set -a args --sub "$__complete_me_calc_cvals[$i]"
+                case '*'
+                    return 1
+            end
+        end
+        set out (printf '%s\0%s\0' "$left" "$right" | command complete-me $args 2>/dev/null)
+        set st $status
+    end
+    test $st -eq 0; or return 1
+    printf "%s\n" $out
+end
+
+# Command output is reused only within the line it was typed on.
+function __complete_me_calc_forget --on-event fish_prompt --on-event fish_cancel
+    set -e __complete_me_calc_ckeys __complete_me_calc_cvals
+end
+
+# Enter on a calculation line prints its receipt instead of running it.
+function __complete_me_calc_enter
+    set -q COMPLETE_ME_NO_CALC; and return 1
+    set -l line (commandline | string collect)
+    set -l out
+    if string match -q '*=*' -- "$line"
+        and not string match -q \*\n\* -- "$line"
+        and string match -qr '^\s*[-+(0-9.$A-Za-z_]' -- "$line"
+        and not string match -qr '^\s*[A-Za-z_][A-Za-z0-9_.-]*\s+[A-Za-z_./~]' -- "$line"
+        set out (__complete_me_calc_run _calc-receipt "$line" '')
+    end
+    set -l st $status
+    set -e __complete_me_calc_ckeys __complete_me_calc_cvals
+    test -n "$out[1]"; and test $st -eq 0; or return 1
+    # A leading space keeps the line out of history, as for commands.
+    string match -qr '^\s' -- "$line"; or history append -- "$line" 2>/dev/null
+    printf '\n'
+    for row in $out
+        set -l kv (string split -m 2 \t -- $row)
+        switch "$kv[1]"
+            case ans
+                set -g __complete_me_calc_answer "$kv[2]"
+            case var
+                set -l keep
+                for v in $__complete_me_calc_vars
+                    string match -q -- "$kv[2]=*" $v; or set -a keep $v
+                end
+                set -g __complete_me_calc_vars $keep "$kv[2]=$kv[3]"
+            case r
+                printf '%s\n' (string join \t -- $kv[2..])
+        end
+    end
+    commandline -r ''
+    commandline -f repaint
+    return 0
+end
+
+# Wrappers that run the command after their own options (complete-me _effective --wrappers),
+# and keywords that start a command. Kept literal: shell startup must not fork.
+set -g __complete_me_wrappers sudo doas pkexec env genv nice gnice nohup gnohup setsid unbuffer ccache \
+    caffeinate-run rlwrap entr torsocks time gtime timeout gtimeout caffeinate xargs gxargs command exec builtin \
+    noglob nocorrect arch sandbox-exec taskpolicy stdbuf gstdbuf watch chroot gchroot flock ionice xcrun dtruss \
+    strace ltrace proxychains proxychains4
+set -g __complete_me_keywords '!' if then elif else do while until and or not begin '{' time
+
+# The command whose arguments the cursor is in, through wrappers (sudo -u root CMD …),
+# keywords and assignments. Fish's -p already stops at |, ;, &&, ||, & and ( for us.
+function __complete_me_effective_cmd
+    set -l toks (commandline -pc --tokens-raw)
+    set -q toks[1]; or return 1
+    set -l first (path basename -- $toks[1])
+    if not contains -- $first $__complete_me_wrappers $__complete_me_keywords; and not string match -qr '^[A-Za-z_][A-Za-z0-9_]*=' -- $toks[1]
+        printf '%s\n' $toks[1]
+        return 0
+    end
+    set -l eff (command complete-me _effective --line (commandline -pc | string collect) 2>/dev/null | string split \t)
+    test "$eff[1]" = args; or return 1
+    printf '%s\n' $eff[2]
+end
+
+# macOS log predicates are built clause by clause inside one open quote. Tab extends what is
+# certain without closing the quote; choices go to fish's own pager, with explanations. A pick
+# from the pager closes the quote, so the next Tab on an unfinished predicate reopens it.
+# alt-P opens the guided builder (complete-me log-predicate).
+function __complete_me_log_predicate
+    set -l left (commandline -pc | string collect)
+    set -l rows (printf '%s\0\0' "$left" | command complete-me live --editor-input --fish-predicate 2>/dev/null)
+    if string match -q 'reopen*' -- "$rows[1]"
+        set -l n (string split \t -- $rows[1])[2]
+        set -l buf (commandline | string collect)
+        set -l c (commandline -C)
+        commandline -r -- (string sub -l (math $c - $n) -- "$buf")(string sub -s (math $c + 1) -- "$buf")
+        commandline -C (math $c - $n)
+        __complete_me_log_predicate
+        return 0
+    end
+    string match -q 'predicate*' -- "$rows[1]"; or return 1
+    set -l prefix $rows[2]
+    set -l rows $rows[3..]
+    set -l token (commandline -ct | string collect)
+    switch (count $rows)
+        case 0
+            return 0
+        case 1
+            commandline -t -- (string split -m1 \t -- $rows[1])[1]
+            return 0
+    end
+    if test (string length -- "$prefix") -gt (math (string length -- "$token") + 1)
+        commandline -t -- $prefix
+        return 0
+    end
+    # Open the quote, then let fish's pager show the choices with their explanations.
+    string match -q "'*" -- "$token"; or commandline -t -- $prefix
+    commandline -f complete
+    return 0
+end
+
+function __complete_me_log_builder -d 'complete-me: guided macOS log predicate builder'
+    set -l out (command complete-me log-predicate --shell fish --line (commandline -pc | string collect) </dev/tty | string split -m1 \t)
+    if test "$out[1]" = replace
+        commandline -t -- $out[2]
+    else if test "$out[1]" = insert
+        commandline -i -- $out[2]
+    end
+    commandline -f repaint
+end
+
 function __complete_me_tab -d 'complete-me: generate completions on the first TAB, then complete'
     __complete_me_calc_tab; and return
-    set -l toks (commandline -pc --tokens-raw)[1]
-    if set -q toks[1]; and __complete_me_wants $toks[1]
-        complete-me gen --quick --quiet -- $toks[1] 2>/dev/null
-        if test -e $__complete_me_gen/$toks[1].fish
-            source $__complete_me_gen/$toks[1].fish
-            command complete-me gen --quiet -- $toks[1] &>/dev/null &
+    set -l cmd (__complete_me_effective_cmd)
+    if test "$cmd" = log
+        __complete_me_log_predicate; and return
+    end
+    if set -q cmd[1]; and __complete_me_wants $cmd
+        complete-me gen --quick --quiet -- $cmd 2>/dev/null
+        if test -e $__complete_me_gen/$cmd.fish
+            source $__complete_me_gen/$cmd.fish
+            command complete-me gen --quiet -- $cmd &>/dev/null &
             disown 2>/dev/null
         end
     end
+    string match -q '*/*' -- "$cmd"; and __complete_me_path_completions
     __complete_me_inside_token; or commandline -f complete
 end
 
-function __complete_me_postexec --on-event fish_postexec -d 'complete-me: pre-generate for commands you run'
-    set -l cmd (string split -f1 ' ' -- (string trim -- $argv[1]))
-    test -n "$cmd"; or return
-    __complete_me_wants $cmd; or return
-    command complete-me gen --quiet -- $cmd &>/dev/null &
-    disown 2>/dev/null
+# A program typed by its path, such as a tool inside an app bundle: fish keys completions
+# by command name, so bind the generated ones for that name to this path (once per path).
+function __complete_me_path_completions
+    set -l prog (commandline -pc --tokens-expanded)[1]
+    set -l name (path basename -- "$prog")
+    string match -qr '^[A-Za-z0-9_][\w.+-]*$' -- "$name"; or return
+    contains -- "$prog" $__cm_path_bound; and return
+    set -ga __cm_path_bound "$prog"
+    set -l file $__complete_me_gen/$name.fish
+    test -e $file; or return
+    string replace -r -- '^complete -c '(string escape --style=regex -- $name)' ' 'complete -p '(string escape -- "$prog")' ' <$file | source
 end
+
+function __complete_me_postexec --on-event fish_postexec -d 'complete-me: pre-generate for commands you run'
+    set -l line (string trim -- $argv[1])
+    test -n "$line"; or return
+    set -l cmds (string split -f1 ' ' -- $line)
+    # Pipelines, lists and wrappers: learn every command on the line (sudo log show | rg x).
+    if string match -qr '[|;&()`{]|\$\(' -- $line; or contains -- (path basename -- $cmds[1]) $__complete_me_wrappers $__complete_me_keywords; or string match -qr '^[A-Za-z_][A-Za-z0-9_]*=' -- $cmds[1]
+        set cmds (command complete-me _effective --all --line "$line" 2>/dev/null)
+    end
+    for cmd in $cmds
+        __complete_me_wants $cmd; or continue
+        command complete-me gen --quiet -- $cmd &>/dev/null &
+        disown 2>/dev/null
+    end
+end
+
+# Wrappers whose fish completion does not hand the rest of the line to the wrapped command.
+function __complete_me_wrapped_state
+    set -l left (commandline -pc | string collect)
+    if test "$left" != "$__cm_wrapped_left"
+        set -g __cm_wrapped_left $left
+        set -g __cm_wrapped (command complete-me _effective --line "$left" 2>/dev/null | string split \t)
+    end
+    contains -- "$__cm_wrapped[1]" args command
+end
+
+function __complete_me_wrapped_cands
+    __complete_me_wrapped_state; or return
+    set -l left (commandline -pc | string collect)
+    switch $__cm_wrapped[1]
+        case args
+            complete -C (string sub -s (math $__cm_wrapped[3] + 1) -- "$left")
+        case command
+            set -l word (string sub -s (math $__cm_wrapped[2] + 1) -- "$left")
+            complete -C "$word"
+    end
+end
+
+for __cm_w in pkexec gnohup nohup gnice gtime timeout gtimeout arch sandbox-exec taskpolicy stdbuf gstdbuf chroot \
+        gchroot flock xcrun dtruss ionice ccache rlwrap torsocks proxychains proxychains4
+    complete -c $__cm_w -n __complete_me_wrapped_state -f -a '(__complete_me_wrapped_cands)'
+end
+set -e __cm_w
 
 # ---------------------------------------------------------------- regex
 
@@ -316,6 +522,10 @@ function __complete_me_regex_slot -d 'complete-me: is the cursor in the pattern 
     set -q toks[1]; or return 1
     set -l tool (path basename -- $toks[1])
     set -l prev $toks[-1]
+    # A word starting with - is an option (rg --colo…) unless it follows -e/--regexp.
+    if string match -q -- '-*' (commandline -ct); and not contains -- $prev -e --regexp --expression
+        return 1
+    end
     set -l argopts
     switch $tool
         case find
@@ -464,7 +674,7 @@ function __complete_me_live
     printf '%s\0\0' "$left" | command complete-me live --editor-input --fish-native $argv
 end
 
-for __cm_c in tmux docker-compose gh just task zerotier-cli git pct qm pvesm vzdump qmrestore zfs zpool aws vultr-cli hf huggingface-cli codex claude gemini agy hermes fx cline opencode aider cursor-agent copilot droid qwen goose amp pi dd tcpdump tshark wireshark ip route nmap kubectl systemctl journalctl npm pnpm yarn bun brew
+for __cm_c in eslogger log tmux docker-compose gh just task zerotier-cli git pct qm pvesm vzdump qmrestore zfs zpool aws vultr-cli hf huggingface-cli codex claude gemini agy hermes fx cline opencode aider cursor-agent copilot droid qwen goose amp pi dd tcpdump tshark wireshark ip route nmap kubectl systemctl journalctl npm pnpm yarn bun brew
     complete -c $__cm_c -k -a '(__complete_me_live)'
 end
 set -e __cm_c
@@ -921,7 +1131,12 @@ end
 # version and run it. Risky Bash translations wait for a second Enter.
 # Turn off with: set -U complete_me_no_bash 1
 function __complete_me_enter -d 'complete-me: run bash typed into fish (translated, safety-checked)'
-    if set -q complete_me_no_bash; or commandline --paging-mode
+    if commandline --paging-mode
+        commandline -f execute
+        return
+    end
+    __complete_me_calc_enter; and return
+    if set -q complete_me_no_bash
         commandline -f execute
         return
     end
@@ -985,6 +1200,10 @@ function __complete_me_bind -d 'complete-me: install key bindings'
         bind -M $mode alt-x __complete_me_explain 2>/dev/null
         bind -M $mode alt-j __complete_me_snippet 2>/dev/null
         bind -M $mode alt-R __complete_me_recipe_edit 2>/dev/null
+        # ctrl-alt-p always arrives; alt-P only where the terminal reports it unambiguously
+        # (ESC P alone also starts a terminal control string).
+        bind -M $mode ctrl-alt-p __complete_me_log_builder 2>/dev/null
+        bind -M $mode alt-P __complete_me_log_builder 2>/dev/null
         bind -M $mode enter __complete_me_enter 2>/dev/null
     end
 end

@@ -30,9 +30,9 @@ complete -c git -n '__complete_me_at git_46f1a0' -s 'v'
 complete -c git -n '__complete_me_at git_46f1a0' -l 'version'
 complete -c git -n '__complete_me_at git_46f1a0' -s 'h'
 complete -c git -n '__complete_me_at git_46f1a0' -l 'help'
-complete -c git -n '__complete_me_at git_46f1a0' -s 'C' -rF
-complete -c git -n '__complete_me_at git_46f1a0' -s 'c' -r -a '(__complete_me_hist_optvals git -c)'
-complete -c git -n '__complete_me_at git_46f1a0' -l 'exec-path' -rF
+complete -c git -n '__complete_me_at git_46f1a0' -s 'C' -d '‹path: file›' -rF
+complete -c git -n '__complete_me_at git_46f1a0' -s 'c' -d '‹name›' -x -a '(__complete_me_hist_optvals git -c)'
+complete -c git -n '__complete_me_at git_46f1a0' -l 'exec-path' -d '‹path: file›' -rF
 complete -c git -n '__complete_me_at git_46f1a0' -l 'html-path'
 complete -c git -n '__complete_me_at git_46f1a0' -l 'man-path'
 complete -c git -n '__complete_me_at git_46f1a0' -l 'info-path'
@@ -45,10 +45,10 @@ complete -c git -n '__complete_me_at git_46f1a0' -l 'no-lazy-fetch'
 complete -c git -n '__complete_me_at git_46f1a0' -l 'no-optional-locks'
 complete -c git -n '__complete_me_at git_46f1a0' -l 'no-advice'
 complete -c git -n '__complete_me_at git_46f1a0' -l 'bare'
-complete -c git -n '__complete_me_at git_46f1a0' -l 'git-dir' -rF
-complete -c git -n '__complete_me_at git_46f1a0' -l 'work-tree' -rF
-complete -c git -n '__complete_me_at git_46f1a0' -l 'namespace' -r -a '(__complete_me_hist_optvals git --namespace)'
-complete -c git -n '__complete_me_at git_46f1a0' -l 'config-env' -r -a '(__complete_me_hist_optvals git --config-env)'
+complete -c git -n '__complete_me_at git_46f1a0' -l 'git-dir' -d '‹path: file›' -rF
+complete -c git -n '__complete_me_at git_46f1a0' -l 'work-tree' -d '‹path: file›' -rF
+complete -c git -n '__complete_me_at git_46f1a0' -l 'namespace' -d '‹name›' -x -a '(__complete_me_hist_optvals git --namespace)'
+complete -c git -n '__complete_me_at git_46f1a0' -l 'config-env' -d '‹name›' -x -a '(__complete_me_hist_optvals git --config-env)'
 complete -c git -n '__complete_me_at git_46f1a0 clone' -k -a '(__complete_me_hist_args git clone)'
 complete -c git -n '__complete_me_at git_46f1a0 init' -k -a '(__complete_me_hist_args git init)'
 complete -c git -n '__complete_me_at git_46f1a0 add' -k -a '(__complete_me_hist_args git add)'

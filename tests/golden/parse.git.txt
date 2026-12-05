@@ -4,7 +4,7 @@ OPT		--version
 OPT		-h					
 OPT		--help					
 OPT		-C	<path>		file		
-OPT		-c	<name>				
+OPT		-c	<name>		text		
 OPT		--exec-path	<path>		file		
 OPT		--html-path					
 OPT		--man-path					
@@ -20,8 +20,8 @@ OPT		--no-advice
 OPT		--bare					
 OPT		--git-dir	<path>		file		
 OPT		--work-tree	<path>		file		
-OPT		--namespace	<name>				
-OPT		--config-env	<name>				
+OPT		--namespace	<name>		text		
+OPT		--config-env	<name>		text		
 NODE	clone	Clone a repository into a new directory	files	
 NODE	init	Create an empty Git repository or reinitialize an existing one	files	
 NODE	add	Add file contents to the index	files	

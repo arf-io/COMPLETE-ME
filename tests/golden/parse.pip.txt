@@ -12,7 +12,7 @@ OPT		--no-input					Disable prompting for input
 OPT		--keyring-provider	<keyring_provider>				Enable the credential lookup via the keyring library if user input is allowed
 OPT		--proxy	<proxy>				Specify a proxy in the form scheme://[user:passwd@]proxy.server:port
 OPT		--no-proxy-env					Do not read proxy configuration from environment variables
-OPT		--retries	<retries>				Maximum attempts to establish a new HTTP connection
+OPT		--retries	<retries>		number		Maximum attempts to establish a new HTTP connection
 OPT		--timeout	<sec>				Set the socket timeout (default 15 seconds)
 OPT		--exists-action	<action>				Default action when a path already exists: (s)witch, (i)gnore, (w)ipe, (b)ackup, (a)bort
 OPT		--trusted-host	<hostname>		host		Mark this host or host:port pair as trusted, even though it does not have valid or any…

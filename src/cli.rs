@@ -6,6 +6,7 @@ pub const USAGE: &str = "complete-me — completions for everything, safely
 usage: complete-me <command> [args]
 
   gen CMD…            generate completions (--force --quick --quiet)
+  gen --all-on-path   every command on PATH; --all-executables adds system dirs and app bundles
   show CMD            print what complete-me understands (--json --quick)
   forget CMD…         delete generated completions
   list                list commands with generated completions
@@ -24,7 +25,8 @@ usage: complete-me <command> [args]
   cloud …             list Lambda Cloud instances or DreamHost DNS names
   kube CONTEXT NS …   run kubectl with a selected context and namespace
   zfs-path DATASET    resolve a mounted local dataset and optional relative path
-  calc 'EXPRESSION'   evaluate a scientific arithmetic expression
+  log-predicate       guided macOS log predicate builder (fzf; alt-P in the shells)
+  calc [--receipt] 'EXPRESSION'   evaluate arithmetic; --receipt numbers each step of a chain
   bytes FILE          show local file landmarks and byte offsets
   recipe …            list | show NAME | expand NAME [VALUE…]
   snippets …          list | phrasebook | fish-abbrs | pick
@@ -65,6 +67,7 @@ pub fn main(args: &[String]) -> i32 {
         "live" => live::run(rest),
         "calc" => crate::calc::run(rest),
         "_calc-edit" => crate::calc::edit(rest),
+        "_calc-receipt" => crate::calc::receipt(rest),
         "doctor" => doctor::run(rest),
         "env" => env_edit::run(rest),
         "path" => path_why::run(rest),
@@ -77,6 +80,11 @@ pub fn main(args: &[String]) -> i32 {
         "_resolve" => context::run(rest),
         "_fish-edit" => cursor::fish_edit(rest),
         "_bash-edit" => extras::bash_edit(rest),
+        "_effective" => cmdline::run(rest),
+        "_gen-one" => bulk::run_one(rest),
+        "_log-catalog" => live::macos_log::harvest(rest),
+        "_log-pred-preview" => live::log_builder::preview(rest),
+        "log-predicate" => live::log_builder::build(rest),
         "clip" => extras::run_clip(rest),
         other => {
             eprintln!("complete-me: unknown command {other:?}\n\n{USAGE}");
@@ -85,100 +93,51 @@ pub fn main(args: &[String]) -> i32 {
     }
 }
 
-const MISS_TTL: u64 = 7 * 86400;
-
-fn age_secs(p: &std::path::Path) -> Option<u64> {
-    let m = std::fs::metadata(p).ok()?.modified().ok()?;
-    Some(std::time::SystemTime::now().duration_since(m).map(|d| d.as_secs()).unwrap_or(0))
-}
-
 /// True if fish ships or has a completion file for name (excluding man-page guesses and ours).
 pub fn fish_has_completions(name: &str) -> bool {
-    if util::which("fish").is_none() {
-        return false;
-    }
-    let script = "status get-file completions/$argv[1].fish >/dev/null 2>&1; and exit 0; \
-        for d in $fish_complete_path; string match -q -- '*/generated_completions' $d; and continue; \
-        string match -q -- '*/complete-me/fish' $d; and continue; test -e $d/$argv[1].fish; and exit 0; end; exit 1";
-    std::process::Command::new("fish")
-        .args(["--no-config", "-c", script, name])
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status()
-        .map(|s| s.success())
-        .unwrap_or(false)
+    bulk::fish_has_completions(name)
 }
 
 pub fn cmd_gen(args: &[String]) -> i32 {
+    if ["--all-on-path", "--all-executables", "--refresh"].iter().any(|f| args.iter().any(|a| a == f)) {
+        return bulk::run(args);
+    }
     let a = util::Args::parse(args, &[]);
     let (force, quick, quiet) = (a.has("--force"), a.has("--quick"), a.has("--quiet"));
     if a.rest.is_empty() {
         eprintln!("usage: complete-me gen [--force] [--quick] [--quiet] CMD…");
+        eprintln!("       complete-me gen --all-on-path | --all-executables | --refresh  (see gen --all-on-path --help)");
         return 2;
     }
+    let opts = bulk::GenOpts { force, quick, refresh: false };
     let mut rc = 0;
     for name in &a.rest {
-        if !probe::safe_name(name) {
-            eprintln!("complete-me: refusing unsafe name {name:?}");
-            rc = 1;
-            continue;
-        }
-        let miss = util::cache_dir("miss").join(name);
-        let target = util::cache_dir("fish").join(format!("{name}.fish"));
-        let bash = util::cache_dir("bash").join(name);
-        let zsh = util::cache_dir("zsh").join(format!("{name}.zsh"));
-        let json = util::cache_dir("json").join(format!("{name}.json"));
-        if !force {
-            if [&target, &bash, &zsh, &json].iter().all(|file| file.is_file()) && !quick {
-                let head: String = std::fs::read_to_string(&target).unwrap_or_default().chars().take(300).collect();
-                if age_secs(&target).unwrap_or(u64::MAX) < MISS_TTL && !head.contains("--quick") {
-                    continue;
-                }
+        match bulk::gen_one(name, None, opts, None) {
+            bulk::Outcome::Refused => {
+                eprintln!("complete-me: refusing unsafe name {name:?}");
+                rc = 1;
             }
-            if miss.exists() && age_secs(&miss).unwrap_or(u64::MAX) < MISS_TTL {
-                continue;
-            }
-            if fish_has_completions(name) {
+            bulk::Outcome::Fresh => {}
+            bulk::Outcome::Native => {
                 if !quiet {
                     eprintln!("{name}: fish already has completions for this; not shadowing them (use --force)");
                 }
-                continue;
             }
-        }
-        let model = match probe::gather(name, quick) {
-            Some(m) if !(m.options.is_empty() && m.subcommands.is_empty()) => m,
-            _ => {
-                let _ = std::fs::write(&miss, "");
+            bulk::Outcome::Nothing => {
                 if !quiet {
                     eprintln!("{name}: nothing found to complete");
                 }
                 rc = 1;
-                continue;
             }
-        };
-        let _ = std::fs::remove_file(&miss);
-        let (Ok(mut fishs), Ok(bashs), Ok(zshs)) = (render::fish(&model), render::bash(&model), render::zsh(&model)) else {
-            rc = 1;
-            continue;
-        };
-        if quick {
-            fishs = fishs.replacen("# Regenerate:", "# --quick pass; full pass pending. Regenerate:", 1);
-        }
-        let ok = util::atomic_write(&target, &fishs).is_ok()
-            && util::atomic_write(&bash, &bashs).is_ok()
-            && util::atomic_write(&zsh, &zshs).is_ok()
-            && util::atomic_write(&json, &model.to_json()).is_ok();
-        if !ok {
-            eprintln!("{name}: could not write the cache");
-            rc = 1;
-            continue;
-        }
-        if !quiet {
-            let walk = model.walk();
-            let n_sub = walk.iter().filter(|(p, _)| !p.is_empty()).count();
-            let n_opt: usize = walk.iter().map(|(_, c)| c.options.len()).sum();
-            println!("{name}: {n_opt} options, {n_sub} subcommands from {} -> {}", model.sources.join(", "), target.display());
+            bulk::Outcome::Failed | bulk::Outcome::TimedOut => {
+                eprintln!("{name}: could not write the cache");
+                rc = 1;
+            }
+            bulk::Outcome::Generated { options, subcommands, sources, target } => {
+                if !quiet {
+                    println!("{name}: {options} options, {subcommands} subcommands from {sources} -> {}", target.display());
+                }
+            }
         }
     }
     rc
