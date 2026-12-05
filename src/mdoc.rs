@@ -1308,7 +1308,8 @@ Temperature.
         let r = &c.subcommands["respond"];
         assert_eq!(flags(r), vec!["-n", "-t", "-x"]);
         let x = r.option("-x").unwrap();
-        assert_eq!((x.arg.as_deref(), x.arg_optional), (Some("level"), true));
+        // [-x level] makes the switch optional. Supplying -x requires the level.
+        assert_eq!((x.arg.as_deref(), x.arg_optional), (Some("level"), false));
         assert_eq!(r.option("-t").unwrap().desc, "Temperature");
         assert_eq!(r.desc, "Answer a prompt");
         // `.Ar port` with no `.br` after it is the start of the description.
