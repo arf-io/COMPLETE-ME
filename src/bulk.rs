@@ -369,7 +369,7 @@ pub fn gen_one(name: &str, target: Option<&Target>, opts: GenOpts, native: Optio
         _ => probe::gather(name, opts.quick),
     };
     let model = match gathered {
-        Some(m) if !(m.options.is_empty() && m.subcommands.is_empty()) => m,
+        Some(m) if !m.options.is_empty() || !m.subcommands.is_empty() || m.documented_file_operand => m,
         _ => {
             let _ = std::fs::write(&miss, miss_marker(""));
             return Outcome::Nothing;

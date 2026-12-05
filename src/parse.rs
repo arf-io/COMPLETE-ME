@@ -511,6 +511,16 @@ pub fn parse_help(text: &str, name: &str, source: &str) -> Command {
     }
 
     let usage = usage_lines.join("\n");
+    cmd.documented_file_operand = usage.lines().any(|line| {
+        let mut words = line.split_whitespace().peekable();
+        if words.peek().is_some_and(|first| first.rsplit('/').next() == Some(name)) {
+            words.next();
+        }
+        words.any(|word| {
+            let operand = word.trim_matches(|c: char| "<>[]().,".contains(c));
+            is_match(re!(r"(?i)^(?:(?:audio|in|out)?files?|filenames?|paths?|directories|directory|dirs?)[0-9]*$"), operand)
+        })
+    });
     let harvest = re!(r"(?<![\w<-])(--[A-Za-z][\w-]*|-[A-Za-z0-9?])(?=[\s\]|=,<\[]|$)(\[?=(<[^>]+>|[A-Z][\w-]*)\]?| (<[^>]+>|[A-Z][A-Z_]+))?");
     for m in find_all(harvest, &usage) {
         let flag = group(&m, 1);

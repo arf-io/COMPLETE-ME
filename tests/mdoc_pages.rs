@@ -268,3 +268,19 @@ fn installed_apple_commands_expose_scoped_options_and_events() {
     let events = complete_me::live::candidates(&["/usr/bin/eslogger".into()], "ex");
     assert!(events.iter().any(|(v, _)| v == "exec"), "{events:?}");
 }
+
+#[test]
+fn file_only_synopsis_generates_completions_while_an_operand_free_command_does_not() {
+    if !has_man() { return; }
+    let fx = Fx::new("file-operand", None);
+    let man = fx.root.join("share/man/man8");
+    for (name, argument, generated) in [("audioinfo", ".Ar audiofile", true), ("path2", "", false)] {
+        std::fs::write(man.join(format!("{name}.8")), format!(".Dd December 5, 2026\n.Dt {} 8\n.Os\n.Sh NAME\n.Nm {name}\n.Nd Inspect input\n.Sh SYNOPSIS\n.Nm\n{argument}\n", name.to_uppercase())).unwrap();
+        symlink(fx.root.join("inert"), fx.root.join("bin").join(name)).unwrap();
+        let out = fx.cmd(&["gen", "--quick", "--force", name]);
+        assert_eq!(out.status.success(), generated, "{name}: {}", String::from_utf8_lossy(&out.stderr));
+        for (shell, ext) in [("fish", ".fish"), ("bash", ""), ("zsh", ".zsh")] {
+            assert_eq!(fx.root.join(format!("cache/complete-me/{shell}/{name}{ext}")).is_file(), generated);
+        }
+    }
+}

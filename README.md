@@ -72,8 +72,7 @@ under `sandbox-exec`: no network or Unix sockets, no writes outside a private te
 Mach service lookups, Apple Events or signals to other processes. There, and without any sandbox,
 probing also follows a deny list and reads scripts as source.
 
-Help discovery only uses `--help` when invoking a command. Names are validated and descriptions
-are quoted before your shell sees them.
+Generated completions validate names and quote descriptions before passing them to your shell.
 
 ### Live values
 

@@ -626,7 +626,7 @@ from the Mac's own `/usr/bin/eslogger --list-events` output. `eslogger --format`
 offers `json`; `--select` takes a path prefix on versions that advertise it.
 
 Shell-native completions, manual pages, help output and script declarations supply
-different kinds of information. A program with no discoverable flags or verbs can
-still take a filename through ordinary shell completion. Runtime values such as account
+different kinds of information. Programs whose only documented argument is a file, such as `afinfo audiofile`,
+get a file completion. Commands with no discoverable interface use ordinary shell completion. Runtime values such as account
 objects or service identifiers need a provider. Bulk generation records the outcome
 for each command in `~/.cache/complete-me/log/gen-all.tsv`.
