@@ -274,13 +274,86 @@ fn file_only_synopsis_generates_completions_while_an_operand_free_command_does_n
     if !has_man() { return; }
     let fx = Fx::new("file-operand", None);
     let man = fx.root.join("share/man/man8");
-    for (name, argument, generated) in [("audioinfo", ".Ar audiofile", true), ("path2", "", false)] {
+    for (name, argument, generated) in [("audioinfo", ".Ar audiofile", true), ("patchfiles", ".Ar oldfile newfile patchfile", true), ("profiletool", ".Ar profile", false), ("path2", "", false)] {
         std::fs::write(man.join(format!("{name}.8")), format!(".Dd December 5, 2026\n.Dt {} 8\n.Os\n.Sh NAME\n.Nm {name}\n.Nd Inspect input\n.Sh SYNOPSIS\n.Nm\n{argument}\n", name.to_uppercase())).unwrap();
         symlink(fx.root.join("inert"), fx.root.join("bin").join(name)).unwrap();
         let out = fx.cmd(&["gen", "--quick", "--force", name]);
         assert_eq!(out.status.success(), generated, "{name}: {}", String::from_utf8_lossy(&out.stderr));
         for (shell, ext) in [("fish", ".fish"), ("bash", ""), ("zsh", ".zsh")] {
             assert_eq!(fx.root.join(format!("cache/complete-me/{shell}/{name}{ext}")).is_file(), generated);
+        }
+    }
+}
+
+#[test]
+fn synopsis_only_single_dash_words_keep_their_spelling() {
+    use complete_me::parse::parse_help;
+    let text = "SYNOPSIS\n     devtool\n     devtool [-status] [-enable] [-disable] [-verbose]\n\nDESCRIPTION\n     Changes the policy.\n";
+    let cmd = parse_help(text, "devtool", "man");
+    assert_eq!(cmd.options.len(), 4);
+    assert_eq!(cmd.option("-status").unwrap().olds, ["status"]);
+    assert!(cmd.option("-s").is_none());
+
+    let text = "SYNOPSIS\n     shorttool [-abc]\n\nOPTIONS\n     -a  All\n     -b  Brief\n     -c  Count\n";
+    let cmd = parse_help(text, "shorttool", "man");
+    assert!(cmd.option("-abc").is_none());
+    assert_eq!(cmd.options.len(), 3);
+}
+
+#[test]
+fn shell_dispatch_reads_saved_arguments_and_unindented_arms() {
+    let src = r#"#!/bin/sh
+ARGV="$@"
+other=fixed
+case $other in
+noise) : ;;
+esac
+case "$ARGV" in
+start|restart) : ;;
+-status) : ;;
+stop) case "$other" in
+    hidden) : ;;
+    esac ;;
+*) : ;;
+esac
+"#;
+    let cmd = complete_me::scriptscan::scan_shell(src, "servicectl");
+    assert!(cmd.subcommands.contains_key("start") && cmd.subcommands.contains_key("restart"));
+    assert!(!cmd.subcommands.contains_key("noise") && !cmd.subcommands.contains_key("hidden"));
+    assert_eq!(cmd.option("-status").unwrap().olds, ["status"]);
+}
+
+#[test]
+fn installed_man_receives_the_selected_temporary_directory() {
+    use std::os::unix::fs::PermissionsExt;
+    let fx = Fx::new("man-tmpdir", None);
+    let scratch = fx.root.join("scratch");
+    std::fs::create_dir(&scratch).unwrap();
+    let man = fx.root.join("bin/man");
+    std::fs::write(&man, "#!/bin/sh\n[ -d \"$TMPDIR\" ] && [ -f \"$TMPDIR/manual-marker\" ] || exit 1\nprintf 'OPTIONS\\n  --manual-flag  Documented flag\\n'\n").unwrap();
+    std::fs::set_permissions(&man, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::write(scratch.join("manual-marker"), "").unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_complete-me")).args(["show", "--quick", "--json", "verbtool"])
+        .env("PATH", format!("{}:/usr/bin:/bin", fx.root.join("bin").display()))
+        .env("TMPDIR", scratch).output().unwrap();
+    assert!(out.status.success());
+    let model: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert!(model["options"].as_array().unwrap().iter().any(|o| o["longs"][0] == "manual-flag"));
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn apple_synopses_and_service_scripts_generate_without_running_the_programs() {
+    for (name, path, flags, verbs) in [
+        ("DevToolsSecurity", "/usr/sbin/DevToolsSecurity", &["-status", "-enable"][..], &[][..]),
+        ("apachectl", "/usr/sbin/apachectl", &[][..], &["start", "configtest"][..]),
+    ] {
+        let model = complete_me::probe::gather_at(name, Path::new(path), true, false).unwrap();
+        for flag in flags {
+            assert!(model.option(flag).is_some(), "{name} {flag}");
+        }
+        for verb in verbs {
+            assert!(model.subcommands.contains_key(*verb), "{name} {verb}");
         }
     }
 }

@@ -181,7 +181,7 @@ fn case_arms(src: &str, start: usize, base_indent: usize) -> Vec<(String, String
         }
         let Some(m) = find(re!(r#"^([ \t]*)\(?([\w|.*'"-]+(?:\s*\|\s*[\w.*'"-]+)*)\)(.*)$"#), ln) else { continue };
         let ind = expanded_width(group(&m, 1));
-        if ind <= base_indent {
+        if ind < base_indent {
             continue;
         }
         let ai = *arm_indent.get_or_insert(ind);
@@ -209,10 +209,18 @@ pub fn scan_shell(src: &str, name: &str) -> Command {
             }
         }
     }
-    // The dispatcher is the outermost case on $1 / $cmd / $command / $action.
-    let mut dispatch: Vec<(usize, usize)> = find_all(re!(r#"(?m)^(?P<ind>[ \t]*)case\s+"?\$\{?(?P<var>[\w@#:-]+)\}?"?\s+in\b"#), src)
+    // Dispatchers can test a positional argument directly or save it under a local name.
+    let mut positional = std::collections::HashMap::new();
+    for m in find_all(re!(r#"(?m)^[ \t]*([A-Za-z_]\w*)="?(?:\$[@*1]|\$\{[@*1]\})"?(?:[ \t]*(?:#.*)?$)"#), src) {
+        positional.entry(group(&m, 1).to_owned()).or_insert(m.get(0).unwrap().start());
+    }
+    let mut dispatch: Vec<(usize, usize)> = find_all(re!(r#"(?m)^(?P<ind>[ \t]*)case\s+"?\$\{?(?P<var>[\w@*#:-]+)\}?"?\s+in\b"#), src)
         .iter()
-        .filter(|m| ["1", "cmd", "command", "action", "sub", "subcmd", "verb", "op"].contains(&named(m, "var").split(':').next().unwrap_or("")))
+        .filter(|m| {
+            let var = named(m, "var").split(':').next().unwrap_or("");
+            ["1", "@", "*", "cmd", "command", "action", "sub", "subcmd", "verb", "op"].contains(&var)
+                || positional.get(var).is_some_and(|pos| *pos < m.get(0).unwrap().start())
+        })
         .map(|m| (expanded_width(named(m, "ind")), m.get(0).unwrap().start()))
         .collect();
     dispatch.sort_by_key(|d| d.0); // stable, like Python's sort
@@ -225,8 +233,10 @@ pub fn scan_shell(src: &str, name: &str) -> Command {
                             let mut o = Opt::default();
                             if let Some(l) = alt.strip_prefix("--") {
                                 o.longs.push(l.into());
+                            } else if alt.len() == 2 {
+                                o.shorts.push(alt[1..].into());
                             } else {
-                                o.shorts.push(alt.trim_start_matches('-').into());
+                                o.olds.push(alt[1..].into());
                             }
                             cmd.options.push(o);
                         }

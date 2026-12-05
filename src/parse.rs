@@ -518,7 +518,7 @@ pub fn parse_help(text: &str, name: &str, source: &str) -> Command {
         }
         words.any(|word| {
             let operand = word.trim_matches(|c: char| "<>[]().,".contains(c));
-            is_match(re!(r"(?i)^(?:(?:audio|in|out)?files?|filenames?|paths?|directories|directory|dirs?)[0-9]*$"), operand)
+            is_match(re!(r"(?i)^(?:(?:audio|in|out|input|output|old|new|patch|src|dest|source|target)?files?|filenames?|paths?|directories|directory|dirs?)[0-9]*$"), operand)
         })
     });
     let harvest = re!(r"(?<![\w<-])(--[A-Za-z][\w-]*|-[A-Za-z0-9?])(?=[\s\]|=,<\[]|$)(\[?=(<[^>]+>|[A-Z][\w-]*)\]?| (<[^>]+>|[A-Z][A-Z_]+))?");
@@ -535,6 +535,23 @@ pub fn parse_help(text: &str, name: &str, source: &str) -> Command {
             }
             o.kind = infer_kind(&o);
             cmd.options.push(o);
+        }
+    }
+    // Some BSD manuals give only a synopsis, with single-dash words in brackets.
+    // Keep each spelling literally. A detailed option table already describes its short flags.
+    if cmd.options.is_empty() && cmd.subcommands.is_empty() {
+        for line in &usage_lines {
+            let mut words = line.split_whitespace();
+            if words.next().and_then(|w| w.rsplit('/').next()) != Some(name) {
+                continue;
+            }
+            for word in words {
+                if let Some(flag) = word.strip_prefix('[').and_then(|w| w.strip_suffix(']')) {
+                    if is_match(re!(r"^-[a-z][a-z0-9-]{2,}$"), flag) && cmd.option(flag).is_none() {
+                        cmd.options.push(Opt { olds: vec![flag[1..].to_owned()], ..Default::default() });
+                    }
+                }
+            }
         }
     }
     if !cmd.subcommands.is_empty() {
