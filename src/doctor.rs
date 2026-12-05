@@ -65,7 +65,11 @@ pub(crate) fn run(args: &[String]) -> i32 {
     let report = json!({
         "version": crate::VERSION, "shell": shell, "binding": binding, "handler": handler,
         "command": name, "cache": cache, "live": live,
-        "help_sandbox": if probe::sandbox_prefix().is_some() { "bubblewrap-configured" } else { "help-fallback" },
+        "help_sandbox": match probe::sandbox() {
+            Some(probe::Sandbox::Bwrap(_)) => "bubblewrap-configured",
+            Some(probe::Sandbox::Seatbelt(_)) => "seatbelt-configured",
+            None => "help-fallback",
+        },
     });
     if a.has("--json") {
         println!("{report}");

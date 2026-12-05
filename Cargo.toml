@@ -1,7 +1,7 @@
 [package]
 name = "complete-me"
 license = "MIT"
-version = "3.0.0"
+version = "3.2.0"
 edition = "2021"
 description = "Tab completion for everything: safe completion generation, regex/find/ssh helpers, bash-in-fish"
 repository = "https://github.com/arf-io/COMPLETE-ME"

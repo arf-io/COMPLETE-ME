@@ -84,8 +84,84 @@ _cm_wrap() {
     return 0
 }
 
+# ---------------------------------------------------------------- wrappers: sudo, env, nice, timeout …
+
+# Wrappers that run the command after their own options (complete-me _effective --wrappers).
+declare -gA _cm_wrappers 2>/dev/null || declare -A _cm_wrappers
+for _cm_c in sudo doas pkexec env genv nice gnice nohup gnohup setsid unbuffer ccache caffeinate-run rlwrap \
+    entr torsocks time gtime timeout gtimeout caffeinate xargs gxargs command exec builtin arch sandbox-exec \
+    taskpolicy stdbuf gstdbuf watch chroot gchroot flock ionice xcrun dtruss strace ltrace proxychains proxychains4; do
+    _cm_wrappers[$_cm_c]=1
+done
+
+# Complete COMP_WORDS from the word that starts at char OFFSET of COMP_LINE, as if the line
+# began there: `sudo -u root log s` completes `log s`.
+_cm_offset() {
+    local off=$1 i n=-1 pos=0 rest pre w
+    for ((i = 0; i <= COMP_CWORD; i++)); do
+        w=${COMP_WORDS[i]}
+        rest=${COMP_LINE:pos}
+        if [[ -n $w ]]; then
+            pre=${rest%%"$w"*}
+        else
+            pre=${rest%%[![:space:]]*}
+        fi
+        (( pos + ${#pre} >= off )) && { n=$i; break; }
+        pos=$((pos + ${#pre} + ${#w}))
+    done
+    (( n > 0 )) || return 1
+    COMP_LINE=${COMP_LINE:off}
+    COMP_POINT=$((COMP_POINT - off))
+    COMP_WORDS=("${COMP_WORDS[@]:n}")
+    COMP_CWORD=$((COMP_CWORD - n))
+    local cmd=${COMP_WORDS[0]} spec fn try
+    for try in 1 2 3; do
+        spec=$(complete -p "$cmd" 2>/dev/null || complete -p "${cmd##*/}" 2>/dev/null) && break
+        _complete_me_loader "$cmd" "${COMP_WORDS[COMP_CWORD]}" "${COMP_WORDS[COMP_CWORD-1]}"
+        [[ $? == 124 ]] || break
+    done
+    if [[ $spec =~ -F\ ([^ ]+) ]]; then
+        fn=${BASH_REMATCH[1]}
+        local o
+        for o in filenames nospace dirnames default bashdefault plusdirs noquote; do
+            [[ $spec == *"-o $o"* ]] && compopt -o "$o" 2>/dev/null
+        done
+        COMPREPLY=()
+        "$fn" "$cmd" "${COMP_WORDS[COMP_CWORD]-}" "${COMP_WORDS[COMP_CWORD-1]-}"
+        if [[ $? == 124 ]]; then
+            spec=$(complete -p "${cmd##*/}" 2>/dev/null)
+            [[ $spec =~ -F\ ([^ ]+) ]] && { COMPREPLY=(); "${BASH_REMATCH[1]}" "$cmd" "${COMP_WORDS[COMP_CWORD]-}" "${COMP_WORDS[COMP_CWORD-1]-}"; }
+        fi
+    else
+        compopt -o default 2>/dev/null
+        mapfile -t COMPREPLY < <(compgen -f -- "${COMP_WORDS[COMP_CWORD]-}")
+    fi
+    return 0
+}
+
+# On a wrapper's line, hand the arguments to the wrapped command. Returns 1 when the cursor is
+# in the wrapper's own options, so the wrapper's completion handles them.
+_cm_wrapped() {
+    local left=${COMP_LINE:0:COMP_POINT} eff
+    eff=$(command complete-me _effective --line "$left" 2>/dev/null) || return 1
+    local kind=${eff%%$'\t'*} rest=${eff#*$'\t'}
+    case $kind in
+        args)
+            _cm_offset "${rest##*$'\t'}"
+            ;;
+        command)
+            COMPREPLY=()
+            mapfile -t COMPREPLY < <(compgen -c -- "${COMP_WORDS[COMP_CWORD]-}" | sort -u)
+            ;;
+        *) return 1 ;;
+    esac
+}
+
 _cm_aug() {
     local cmd=${1##*/} orig=${_cm_orig[${1##*/}]-} rc=0
+    if [[ -n ${_cm_wrappers[$cmd]-} ]] && _cm_wrapped; then
+        return 0
+    fi
     local left=${COMP_LINE:0:COMP_POINT} cur=${COMP_WORDS[COMP_CWORD]-} out recent=0
     local right=${COMP_LINE:COMP_POINT}
     local -a flags=(--shell bash --breaks "$COMP_WORDBREAKS" --editor-input)
@@ -124,8 +200,10 @@ _cm_aug() {
     fi
     # Rows arrive rewritten to replace exactly what readline replaces (after an open quote, or
     # after the last COMP_WORDBREAKS character): see bash_word in src/extras.rs.
+    local pred=0
     for line in "${rows[@]:1}"; do
         [[ $line == hist* ]] && recent=1
+        [[ $line == pred$'\t'* ]] && pred=1
         word=${line#*$'\t'}
         word=${word%%$'\t'*}
         [[ -n $word ]] && add+=("$word")
@@ -155,7 +233,7 @@ _cm_aug() {
     fi
     # keep history most-recent-first (bash 4.4+)
     (( recent )) && compopt -o nosort 2>/dev/null
-    if (( ${#COMPREPLY[@]} == 1 )) && [[ ${COMPREPLY[0]} == *[=/:] ]]; then
+    if (( pred )) || { (( ${#COMPREPLY[@]} == 1 )) && [[ ${COMPREPLY[0]} == *[=/:] ]]; }; then
         compopt -o nospace 2>/dev/null
     fi
     return 0
@@ -177,6 +255,12 @@ for _cm_c in "${_cm_extra_cmds[@]}"; do
             complete -o bashdefault -o default -F _cm_aug "$_cm_c"
         fi
     fi
+done
+unset _cm_c
+# Wrapper completions loaded before this file (bash-completion's sudo, env …) run through
+# _cm_aug too, so the wrapped command's completion is generated and loaded on the first Tab.
+for _cm_c in "${!_cm_wrappers[@]}"; do
+    complete -p "$_cm_c" >/dev/null 2>&1 && _cm_wrap "$_cm_c"
 done
 unset _cm_c
 if complete -p complete-me >/dev/null 2>&1; then
@@ -275,12 +359,24 @@ _complete_me_pregen() {
     n=${h%%[^ 0-9]*}
     [[ $n == "$_cm_last_hist" ]] && return 0
     _cm_last_hist=$n
-    read -r _ cmd _ <<<"$h"
+    local line first
+    line=${h#"${h%%[^ 0-9]*}"}
+    read -r first _ <<<"$line"
+    local -a cmds=("$first")
+    # Pipelines, lists and wrappers: learn every command on the line (sudo log show | rg x).
+    if [[ $line == *[\|\;\&\(\)\`\{]* || -n ${_cm_wrappers[${first##*/}]-} || $first == [A-Za-z_]*=* ]]; then
+        mapfile -t cmds < <(command complete-me _effective --all --line "$line" 2>/dev/null)
+    fi
+    for cmd in "${cmds[@]}"; do
+        _cm_pregen_one "$cmd"
+    done
+}
+_cm_pregen_one() {
+    local cmd=$1 d
     [[ $cmd =~ ^[A-Za-z0-9_][A-Za-z0-9_.+-]*$ ]] || return 0
     [[ -e $_cm_cache/$cmd ]] && return 0
     complete -p "$cmd" >/dev/null 2>&1 && return 0
     type -P "$cmd" >/dev/null 2>&1 || return 0
-    local d
     for d in "${BASH_COMPLETION_USER_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/bash-completion}/completions" \
         /usr/share/bash-completion/completions /usr/local/share/bash-completion/completions \
         /opt/homebrew/share/bash-completion/completions /etc/bash_completion.d; do
@@ -305,6 +401,24 @@ _cm_insert() {   # insert $1 at the cursor; a % in it marks where the cursor goe
     if [[ $text == *%* ]]; then after=${text#*%}; else after=""; fi
     READLINE_LINE="${READLINE_LINE:0:READLINE_POINT}$before$after${READLINE_LINE:READLINE_POINT}"
     READLINE_POINT=$(( READLINE_POINT + ${#before} ))
+}
+
+# alt-P: guided macOS log predicate builder (complete-me log-predicate).
+_complete_me_log_builder() {
+    local left=${READLINE_LINE:0:READLINE_POINT} out kind text word
+    out=$(complete-me log-predicate --shell bash --line "$left" </dev/tty) || return 0
+    kind=${out%%$'\t'*} text=${out#*$'\t'}
+    if [[ $kind == replace ]]; then
+        word=${left##*[[:space:]]\'}
+        [[ $word == "$left" ]] && word=${left##*[[:space:]]}
+        left=${left:0:${#left}-${#word}}
+        left=${left%\'}
+        READLINE_LINE="$left$text${READLINE_LINE:READLINE_POINT}"
+        READLINE_POINT=$(( ${#left} + ${#text} ))
+    elif [[ $kind == insert ]]; then
+        READLINE_LINE="$left$text${READLINE_LINE:READLINE_POINT}"
+        READLINE_POINT=$(( ${#left} + ${#text} ))
+    fi
 }
 
 _complete_me_regex_builder() {
@@ -360,8 +474,9 @@ _complete_me_space() {
 _complete_me_calc_tab() {
     local LC_ALL=C map=$1 left=${READLINE_LINE:0:READLINE_POINT} right=${READLINE_LINE:READLINE_POINT} reply insertion
     local native=${_cm_calc_native[$map]} position="$map:$HISTCMD:$READLINE_POINT:$READLINE_LINE"
-    if [[ $left =~ ^[[:space:][:alnum:].+*/%^\(\),!=_-]+$ && $left == *[=+*/%^\(,-] ]]; then
-        if reply=$(builtin printf '%s\0%s\0' "$left" "$right" | command complete-me _calc-edit "${_cm_calc_answer-}"); then
+    if [[ $left == *[=+*/%^\(,-] ]]; then
+        if _cm_calc_run _calc-edit "$left" "$right"; then
+            reply=$REPLY
             insertion=${reply#*$'\t'}
             _cm_calc_answer=${reply%%$'\t'*}
             READLINE_LINE="$left$insertion$right"
@@ -378,6 +493,79 @@ _complete_me_calc_tab() {
     _cm_calc_prior_tab=$position
     bind -m "$map" "\"\\e[27;6;9~\": $native"
 }
+
+# Ask the calculator about LEFT/RIGHT (REPLY). When the line reads $vars or runs
+# $(commands), the binary names them (exit 3); they are resolved here, each command once
+# per line, and the question is asked again with the values.
+_cm_calc_vars=() _cm_calc_ckeys=() _cm_calc_cvals=()
+_cm_calc_run() {
+    local -a args=("$1" "${_cm_calc_answer-}") rows
+    local v row text st i
+    for v in "${_cm_calc_vars[@]}"; do args+=(--var "$v"); done
+    REPLY=$(builtin printf '%s\0%s\0' "$2" "$3" | command complete-me "${args[@]}" 2>/dev/null)
+    st=$?
+    if (( st == 3 )); then
+        mapfile -t rows <<<"$REPLY"
+        for row in "${rows[@]}"; do
+            text=${row#*$'\t'}
+            case ${row%%$'\t'*} in
+                var) [[ $text =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || return 1
+                     args+=(--sub "${!text-}") ;;
+                cmd) i=-1
+                     for v in "${!_cm_calc_ckeys[@]}"; do
+                         [[ ${_cm_calc_ckeys[v]} == "$text" ]] && { i=$v; break; }
+                     done
+                     if (( i < 0 )); then
+                         i=${#_cm_calc_ckeys[@]}
+                         _cm_calc_ckeys[i]=$text
+                         _cm_calc_cvals[i]=$(eval "$text" </dev/null 2>/dev/null)
+                     fi
+                     args+=(--sub "${_cm_calc_cvals[i]}") ;;
+                *) return 1 ;;
+            esac
+        done
+        REPLY=$(builtin printf '%s\0%s\0' "$2" "$3" | command complete-me "${args[@]}" 2>/dev/null)
+        st=$?
+    fi
+    return $st
+}
+
+# Enter on a calculation line prints its receipt instead of running it. Readline runs a
+# two-key macro: this widget decides whether the second key accepts the line.
+_complete_me_calc_enter() {
+    local map=$1 line=$READLINE_LINE REPLY row name v
+    local -a rows keep
+    if [[ -z ${COMPLETE_ME_NO_CALC-} && $line == *=* && $line != *$'\n'* ]] \
+        && [[ $line =~ ^[[:space:]]*[-+\(0-9.\$A-Za-z_] ]] \
+        && ! [[ $line =~ ^[[:space:]]*[A-Za-z_][A-Za-z0-9_.-]*[[:space:]]+[A-Za-z_./~] ]] \
+        && _cm_calc_run _calc-receipt "$line" "" && [[ -n $REPLY ]]; then
+        _cm_calc_ckeys=() _cm_calc_cvals=()
+        [[ $line == [[:space:]]* ]] || history -s -- "$line"
+        mapfile -t rows <<<"$REPLY"
+        # Bash 5.1+ clears the edited line before a bind -x widget runs: show it again.
+        if (( BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1] >= 501 )); then
+            local prompt=${PS1@P}
+            builtin printf '%s%s\n' "${prompt##*$'\n'}" "$line"
+        else
+            builtin printf '\n'
+        fi
+        for row in "${rows[@]}"; do
+            case ${row%%$'\t'*} in
+                ans) _cm_calc_answer=${row#*$'\t'} ;;
+                var) row=${row#*$'\t'}; name=${row%%$'\t'*}
+                     keep=()
+                     for v in "${_cm_calc_vars[@]}"; do [[ $v == "$name="* ]] || keep+=("$v"); done
+                     _cm_calc_vars=("${keep[@]}" "$name=${row#*$'\t'}") ;;
+                r) builtin printf '%s\n' "${row#r$'\t'}" ;;
+            esac
+        done
+        READLINE_LINE= READLINE_POINT=0
+        bind -m "$map" '"\e[27;6;13~": ""'
+        return
+    fi
+    _cm_calc_ckeys=() _cm_calc_cvals=()
+    bind -m "$map" '"\e[27;6;13~": accept-line'
+}
 if [[ -z ${COMPLETE_ME_NO_CALC-} ]]; then
     declare -gA _cm_calc_native
     for _cm_m in emacs vi-insert; do
@@ -391,6 +579,22 @@ if [[ -z ${COMPLETE_ME_NO_CALC-} ]]; then
                 ;;
         esac
     done
+    for _cm_m in emacs vi-insert vi-command; do
+        if bind -m "$_cm_m" -p 2>/dev/null | grep -qxF '"\C-m": accept-line'; then
+            bind -m "$_cm_m" -x "\"\\e[27;5;13~\": _complete_me_calc_enter $_cm_m"
+            bind -m "$_cm_m" '"\e[27;6;13~": accept-line'
+            bind -m "$_cm_m" '"\C-m": "\e[27;5;13~\e[27;6;13~"'
+        fi
+    done
+    # Command output is reused only within the line it was typed on.
+    _cm_calc_forget() { _cm_calc_ckeys=() _cm_calc_cvals=(); }
+    if [[ " ${PROMPT_COMMAND[*]-} " == *_cm_calc_forget* ]]; then
+        :
+    elif [[ $(declare -p PROMPT_COMMAND 2>/dev/null) == "declare -a"* ]]; then
+        PROMPT_COMMAND+=(_cm_calc_forget)
+    else
+        PROMPT_COMMAND="_cm_calc_forget${PROMPT_COMMAND:+; $PROMPT_COMMAND}"
+    fi
     unset _cm_m _cm_key
 fi
 
@@ -400,6 +604,8 @@ if [[ -z ${COMPLETE_ME_NO_KEYS-} ]]; then
         bind -m $_cm_m -x '"\ex": _complete_me_explain' 2>/dev/null
         bind -m $_cm_m -x '"\ej": _complete_me_snippet' 2>/dev/null
         bind -m $_cm_m -x '"\eR": _complete_me_recipe_edit' 2>/dev/null
+        bind -m $_cm_m -x '"\eP": _complete_me_log_builder' 2>/dev/null
+        bind -m $_cm_m -x '"\e\C-p": _complete_me_log_builder' 2>/dev/null
         # ,snippets on space only where space is a plain space: a magic-space binding is left alone
         if [[ -z ${COMPLETE_ME_NO_ABBRS-} ]] && [[ $(bind -m $_cm_m -p 2>/dev/null | grep -F '" ":') != *magic-space* ]]; then
             bind -m $_cm_m -x '" ": _complete_me_space' 2>/dev/null

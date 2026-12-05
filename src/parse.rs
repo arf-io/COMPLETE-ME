@@ -17,7 +17,7 @@ pub fn indent_of(line: &str) -> usize {
 
 // ---------------------------------------------------------------- sections
 
-const NON_OPTION_SECTIONS: &[&str] = &[
+pub(crate) const NON_OPTION_SECTIONS: &[&str] = &[
     "example", "see also", "environment", "files", "exit status", "notes", "bugs", "author", "copyright",
     "reporting", "history", "standards",
 ];
@@ -39,7 +39,7 @@ pub fn header_of(line: &str) -> Option<String> {
     None
 }
 
-fn is_command_header(h: &str) -> bool {
+pub(crate) fn is_command_header(h: &str) -> bool {
     is_match(re!(r"\b(sub)?commands?\b"), h) && !NOT_COMMAND_WORDS.iter().any(|w| h.contains(w))
 }
 
@@ -183,6 +183,10 @@ pub fn extract_values(opt: &Opt, full: &str) -> Vec<(String, String)> {
             return pairs_empty(vals);
         }
     }
+    // Swift ArgumentParser spells even a single accepted value out in parentheses.
+    if let Some(m) = find(re!(r"\(values:\s*([\w.+@-]+(?:,\s*[\w.+@-]+)*)\s*[;)]"), full) {
+        return pairs_empty(group(&m, 1).split(',').map(|v| v.trim().to_string()).collect());
+    }
     let phrase = re!(
         r"(?is)(?:possible values(?: for this \w+)?(?: are)?|valid (?:values|arguments|options)(?: are)?|accepted values(?: are)?|one of|must be(?: one of)?|may be(?: one of)?|can be(?: one of)?|choices(?: are)?|either|supported values(?: are)?)\s*:?\s*(?P<tail>.{0,300})"
     );
@@ -248,21 +252,34 @@ pub fn infer_kind(opt: &Opt) -> String {
         return "enum".into();
     }
     let Some(arg) = &opt.arg else { return String::new() };
-    let a = strip_chars(arg, "<>[]=.").replace('-', "_").to_lowercase();
-    let kinds: [(&str, &fancy_regex::Regex); 8] = [
+    let mut a = strip_chars(arg, "<>[]=.").replace('-', "_").to_lowercase();
+    // Generic type placeholders (cobra's `string`, clap's `<VALUE>`) say nothing about the slot:
+    // the option's own name does (`--config string` is a path, `--format string` is not).
+    if matches!(a.as_str(), "string" | "str" | "strings" | "value" | "val" | "values" | "arg" | "args" | "param" | "x" | "s" | "stringarray" | "stringslice") {
+        match opt.longs.first() {
+            Some(long) => a = long.replace('-', "_").to_lowercase(),
+            None => return String::new(),
+        }
+    }
+    let kinds: [(&str, &fancy_regex::Regex); 9] = [
         ("dir", re!(r"\b(dir|directory|dirs|directories|folder)\b")),
-        ("file", re!(r"\b(file|files|filename|path|paths|manifest|config|output|input|socket|log_file|script)\b|_file\b|\.\w+$")),
+        ("file", re!(r"\b(file|files|filename|path|paths|pathname|manifest|config|cfg|conf|output|outfile|input|infile|socket|log_file|logfile|script|archive|tarball|image|keychain|plist|bundle|pkg|dmg|iso|cert|certificate|pem|db|database|src|source|dest|destination|binary|executable|library_path|dylib|json|yaml|yml|toml|xml|csv|zip)\b|_file\b|_path\b|\.\w+$")),
         ("user", re!(r"\b(user|username|login)\b")),
         ("group", re!(r"\bgroup\b")),
         ("host", re!(r"\b(host|hostname|address|addr)\b")),
         ("pid", re!(r"\bpid\b")),
         ("command", re!(r"\b(command|cmd|program)\b")),
-        ("number", re!(r"\b(n|num|number|int|count|size|seconds|secs|ms|port|level|depth|bytes|lines|jobs|width)\b")),
+        ("number", re!(r"\b(n|num|number|int|integer|count|size|seconds|secs|ms|port|depth|bytes|lines|jobs|width|height|limit|timeout|retries|threads)\b")),
+        // Words that name a value, never a path: these slots offer no files.
+        ("text", re!(r"\b(name|id|uuid|udid|url|uri|text|pattern|regex|regexp|expr|expression|predicate|filter|query|format|fmt|template_string|time|date|duration|mode|level|type|style|color|colour|when|label|tag|message|msg|title|version|branch|ref|commit|email|token|password|passphrase|key_id|sender|subsystem|category|domain|service|signal|sig|lang|locale|encoding|charset|algorithm|cipher|hash|method|suffix|separator|delimiter|delim)\b")),
     ];
     for (k, r) in kinds {
         if is_match(r, &a) {
             return k.into();
         }
+    }
+    if is_match(re!(r"(?i)\b(?:file|program) path prefix\b"), &opt.desc) {
+        return "file".into();
     }
     String::new()
 }
@@ -290,6 +307,10 @@ fn normalise_cmd_name(raw: &str, parent: &str) -> String {
 
 fn usage_file() -> &'static fancy_regex::Regex {
     re!(r"(?i)\b(FILE|PATH|DIR|DIRECTORY|SOURCE|DEST|TARGET|FILENAME)S?\b|<(file|path|dir)[\w-]*>|\bfile\b")
+}
+
+pub(crate) fn usage_file_match(s: &str) -> bool {
+    is_match(usage_file(), s)
 }
 
 fn valid_name(s: &str) -> bool {
@@ -490,6 +511,16 @@ pub fn parse_help(text: &str, name: &str, source: &str) -> Command {
     }
 
     let usage = usage_lines.join("\n");
+    cmd.documented_file_operand = usage.lines().any(|line| {
+        let mut words = line.split_whitespace().peekable();
+        if words.peek().is_some_and(|first| first.rsplit('/').next() == Some(name)) {
+            words.next();
+        }
+        words.any(|word| {
+            let operand = word.trim_matches(|c: char| "<>[]().,".contains(c));
+            is_match(re!(r"(?i)^(?:(?:audio|in|out)?files?|filenames?|paths?|directories|directory|dirs?)[0-9]*$"), operand)
+        })
+    });
     let harvest = re!(r"(?<![\w<-])(--[A-Za-z][\w-]*|-[A-Za-z0-9?])(?=[\s\]|=,<\[]|$)(\[?=(<[^>]+>|[A-Z][\w-]*)\]?| (<[^>]+>|[A-Z][A-Z_]+))?");
     for m in find_all(harvest, &usage) {
         let flag = group(&m, 1);

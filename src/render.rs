@@ -56,7 +56,7 @@ fn fish_kind(kind: &str) -> Option<&'static str> {
         "host" => "-xa '(__fish_print_hostnames)'",
         "pid" => "-xa '(__fish_complete_pids)'",
         "command" => "-xa '(__fish_complete_command)'",
-        "number" => "-x",
+        "number" | "text" | "value" | "enum" => "-x",
         "file" => "-rF",
         _ => return None,
     })
@@ -95,6 +95,39 @@ fn grammar(walk: &[(Vec<String>, &Command)]) -> Vec<String> {
         }
     }
     rows
+}
+
+/// What an option's argument expects, for menus: `‹file›`, `‹dir›`, `‹auto|always|never›`,
+/// `‹predicate›`. Empty for switches.
+pub fn arg_hint(o: &crate::model::Opt) -> String {
+    if !o.values.is_empty() {
+        let vals: Vec<&str> = o.values.iter().map(|(v, _)| v.as_str()).take(6).collect();
+        let more = if o.values.len() > 6 { "|…" } else { "" };
+        return format!("‹{}{more}›", vals.join("|"));
+    }
+    let Some(arg) = &o.arg else { return String::new() };
+    let name = arg.trim_matches(|c: char| "<>[]{}=.".contains(c)).to_lowercase();
+    let what = match o.kind.as_str() {
+        "file" | "dir" if name.is_empty() || name == o.kind => o.kind.clone(),
+        "file" => format!("{name}: file"),
+        "dir" => format!("{name}: dir"),
+        "number" | "user" | "group" | "host" | "pid" | "command" => {
+            if name.is_empty() || name == o.kind { o.kind.clone() } else { format!("{name}: {}", o.kind) }
+        }
+        _ if name.is_empty() => "value".into(),
+        _ => name,
+    };
+    let opt = if o.arg_optional { "optional " } else { "" };
+    format!("‹{opt}{what}›")
+}
+
+fn with_hint(desc: &str, o: &crate::model::Opt) -> String {
+    let hint = arg_hint(o);
+    match (desc.is_empty(), hint.is_empty()) {
+        (_, true) => desc.to_string(),
+        (true, false) => hint,
+        (false, false) => format!("{desc} {hint}"),
+    }
 }
 
 pub fn fish(cmd: &Command) -> Result<String, String> {
@@ -164,8 +197,9 @@ pub fn fish(cmd: &Command) -> Result<String, String> {
             }
             let parts = parts.join(" ");
             let mut line = format!("{base} {parts}");
-            if !o.desc.is_empty() {
-                line += &format!(" -d {}", fq(&clean_desc(&o.desc)));
+            let desc = with_hint(&clean_desc(&o.desc), o);
+            if !desc.is_empty() {
+                line += &format!(" -d {}", fq(&desc));
             }
             if !o.values.is_empty() && flat {
                 out.push(format!("{line} -x"));
@@ -191,6 +225,9 @@ pub fn fish(cmd: &Command) -> Result<String, String> {
                     .collect();
                 out.push(format!("function {f}; printf '%s\\t%s\\n' {}; end", rows.join(" ")));
                 line += &format!(" -x -a '({f})'");
+            } else if o.arg.is_some() && o.kind == "value" && crate::live::has_provider(name) {
+                // Values from this machine: the live provider reads the slot from the line.
+                line += " -x -k -a '(__complete_me_live)'";
             } else if o.arg.is_some() {
                 let flag = &o.flags()[0];
                 let hist = format!("(__complete_me_hist_optvals {name} {flag})");
@@ -226,7 +263,7 @@ pub fn bash(cmd: &Command) -> Result<String, String> {
                     match o.kind.as_str() {
                         "dir" => "mapfile -t COMPREPLY < <(compgen -d -- \"$value\"); compopt -o filenames 2>/dev/null || true".into(),
                         "file" => "mapfile -t COMPREPLY < <(compgen -f -- \"$value\"); compopt -o filenames 2>/dev/null || true".into(),
-                        "number" => "COMPREPLY=()".into(),
+                        "number" | "text" | "value" | "enum" => "COMPREPLY=()".into(),
                         _ => continue,
                     }
                 } else {
@@ -313,7 +350,7 @@ fn zsh_action(o: &Opt) -> String {
         "host" => "_hosts".into(),
         "pid" => "_pids".into(),
         "command" => "_command_names -e".into(),
-        "number" => " ".into(),
+        "number" | "text" | "value" | "enum" => " ".into(),
         _ => "_default".into(),
     }
 }
@@ -324,7 +361,7 @@ fn zsh_spec(o: &Opt) -> Vec<String> {
         return vec![];
     }
     let excl = if flags.len() > 1 { format!("({})", flags.join(" ")) } else { String::new() };
-    let desc = format!("[{}]", zdesc(&o.desc));
+    let desc = format!("[{}]", zdesc(&with_hint(&clean_desc(&o.desc), o)));
     flags
         .iter()
         .map(|f| {

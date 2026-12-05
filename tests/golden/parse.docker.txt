@@ -1,8 +1,8 @@
 NODE			nofiles	
-OPT		--config	string				Location of client config files (default "/tmp/h/.docker")
+OPT		--config	string		file		Location of client config files (default "/tmp/h/.docker")
 OPT		-c --context	string				Name of the context to use to connect to the daemon (overrides DOCKER_HOST env var and…
 OPT		-D --debug					Enable debug mode
-OPT		-H --host	string				Daemon socket to connect to
+OPT		-H --host	string		host		Daemon socket to connect to
 OPT		-l --log-level	string		enum	debug=;info=;warn=;error=;fatal=	Set the logging level ("debug", "info", "warn", "error", "fatal") (default "info")
 OPT		--tls					Use TLS; implied by --tlsverify
 OPT		--tlscacert	string				Trust certs signed only by this CA (default "/tmp/h/.docker/ca.pem")

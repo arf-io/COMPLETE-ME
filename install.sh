@@ -262,12 +262,33 @@ for shell in bash zsh; do
     want_shell "$shell" || continue
     rc="$HOME/.${shell}rc"
     [ -f "$rc" ] || continue
-    line="[ -f '$REPO/shell/$shell/complete_me.$shell' ] && source '$REPO/shell/$shell/complete_me.$shell'  $MARK"
-    if grep -qF "$MARK" "$rc"; then ok "$shell: already hooked in $rc"
-    elif ask "Add one line to $rc for $shell support?"; then
+    runtime="$REPO/shell/$shell/complete_me.$shell"
+    printf -v quoted '%q' "$runtime"
+    line="[ -f $quoted ] && source $quoted  $MARK"
+    # Other installer lines (bash-completion or ble.sh) carry the same marker.
+    # Match only our runtime source line, including older quoted paths and Bash guards.
+    hook_pattern="[[] -f .* []] && source .*/shell/$shell/complete_me[.]$shell['\"]?  # complete-me$"
+    if grep -Fq -- "$line" "$rc"; then
+        ok "$shell: $rc"
+    elif grep -Eq "$hook_pattern" "$rc"; then
+        ask "Update the COMPLETE-ME source path in $rc?" || continue
+        if [ "$DRY" = 1 ]; then echo "  [dry-run] update $rc"; else
+            tmp="$(mktemp "$rc.cm.XXXXXX")"
+            CM_HOOK="$line" awk -v pat="$hook_pattern" '
+                match($0, pat) { print substr($0, 1, RSTART-1) ENVIRON["CM_HOOK"]; next }
+                { print }
+            ' "$rc" > "$tmp"
+            cp -p "$rc" "$rc.bak"
+            cat "$tmp" > "$rc"
+            rm -f "$tmp"
+        fi
+        ok "$shell: updated $rc"
+    else
+        ask "Add one line to $rc for $shell support?" || continue
         if [ "$DRY" = 1 ]; then echo "  [dry-run] append to $rc"; else printf '\n%s\n' "$line" >> "$rc"; fi
-        ok "$shell: $rc"; hooked+=("$shell")
+        ok "$shell: $rc"
     fi
+    hooked+=("$shell")
 done
 # bash: ble.sh gives bash fish-style suggestions and highlighting. It must load first in ~/.bashrc
 # and attach last, so it gets two marked lines: one at the very top, one at the very bottom.
@@ -305,6 +326,8 @@ if [ "$DRY" = 1 ]; then echo "  [dry-run] would check the sandbox and parse ls";
         else
             warn "bwrap can't create a sandbox here (user namespaces off?): scripts will be read, never run"
         fi
+    elif [ "$OS" = Darwin ] && [ -x /usr/bin/sandbox-exec ]; then
+        ok "macOS Seatbelt available for help queries"
     else
         warn "no sandbox: scripts are read, never run; binaries get --help only (deny-list applies)"
     fi

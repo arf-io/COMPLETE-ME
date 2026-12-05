@@ -50,6 +50,11 @@ const EXECUTION_OVERRIDES: &[&str] = &[
     "GITHUB_ENTERPRISE_TOKEN",
 ];
 
+/// Providers whose candidates do not depend on the user that runs the command.
+const IDENTITY_NEUTRAL: &[&str] = &[
+    "log", "dd", "hexdump", "tcpdump", "tshark", "wireshark", "ip", "route", "nmap", "zfs", "zpool", "launchctl",
+];
+
 impl Scope {
     pub(crate) fn for_tool(&self, tool: &str) -> Vec<(String, Option<String>)> {
         self.variables
@@ -74,7 +79,10 @@ impl Scope {
     }
 
     pub(crate) fn blocker(&self, tool: &str) -> Option<&'static str> {
-        self.unsupported.or_else(|| {
+        // Local, system-wide inventories read the same thing whoever runs the command, so
+        // `sudo log show --predicate …` or `sudo dd if=/dev/…` keep their live values.
+        let unsupported = self.unsupported.filter(|reason| !(*reason == "execution-identity" && IDENTITY_NEUTRAL.contains(&tool)));
+        unsupported.or_else(|| {
             self.variables.iter().find_map(|(name, value)| {
                 if EXECUTION_OVERRIDES.contains(&name.as_str()) || name.starts_with("GIT_CONFIG")
                     || (tool == "aws" && name.starts_with("AWS_") && !variables(tool).contains(&name.as_str()))
@@ -157,6 +165,23 @@ pub(crate) fn normalize(mut words: Vec<String>) -> (Vec<String>, Scope) {
                 }
             }
         }
+    }
+    // The wrapper table knows which wrapper options take values and which other wrappers
+    // (xargs, timeout, caffeinate, …) run a command; it decides where the command starts.
+    let effective = crate::cmdline::command_start(&words);
+    if effective > start {
+        for word in &words[start..effective] {
+            let name = word.rsplit('/').next().unwrap_or(word);
+            if crate::cmdline::is_wrapper(name) {
+                scope.wrappers.push(name.into());
+                if matches!(name, "chroot" | "gchroot" | "sudo" | "doas" | "pkexec") {
+                    scope.unsupported.get_or_insert("execution-identity");
+                }
+            }
+        }
+        start = effective;
+    } else if effective < start && effective < words.len() {
+        start = effective;
     }
     (words.split_off(start), scope)
 }

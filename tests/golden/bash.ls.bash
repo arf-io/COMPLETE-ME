@@ -17,8 +17,11 @@ _complete_me_ls() {
         '|-F') mapfile -t COMPREPLY < <(compgen -W 'always auto never' -- "$value");;
         '|--classify') mapfile -t COMPREPLY < <(compgen -W 'always auto never' -- "$value");;
         '|--format') mapfile -t COMPREPLY < <(compgen -W 'horizontal commas long single-column verbose vertical' -- "$value");;
+        '|--hide') COMPREPLY=();;
         '|--hyperlink') mapfile -t COMPREPLY < <(compgen -W 'always auto never' -- "$value");;
         '|--indicator-style') mapfile -t COMPREPLY < <(compgen -W 'none slash file-type classify' -- "$value");;
+        '|-I') COMPREPLY=();;
+        '|--ignore') COMPREPLY=();;
         '|--quoting-style') mapfile -t COMPREPLY < <(compgen -W 'literal locale shell shell-always' -- "$value");;
         '|--sort') mapfile -t COMPREPLY < <(compgen -W 'none size time version extension' -- "$value");;
         '|--time') mapfile -t COMPREPLY < <(compgen -W 'atime access use' -- "$value");;

@@ -52,6 +52,10 @@ impl Env {
             .env_remove("AWS_ENDPOINT_URL_S3")
             .env_remove("AWS_DATA_PATH")
             .env("complete_me_force", "1");
+        // A valid UTF-8 locale whatever the host's: lines contain non-ASCII text, and an
+        // unknown locale makes Bash count bytes where the editor counts characters.
+        let utf8 = if cfg!(target_os = "macos") { "en_US.UTF-8" } else { "C.UTF-8" };
+        c.env("LC_ALL", utf8).env("LANG", utf8);
         c
     }
     fn fish_with(&self, line: &str, clip: Option<&str>) -> Vec<(String, String)> {
@@ -491,6 +495,48 @@ impl Env {
             stdout.trim_end_matches('\n')
         };
         buffer.to_string()
+    }
+}
+
+#[test]
+fn calculator_chains_on_every_tab_and_enter_prints_a_numbered_receipt() {
+    if !have("tmux") || !have("zsh") {
+        return;
+    }
+    let e = Env::new("receipt");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("shell");
+    for shell in ["fish", "zsh", "bash"] {
+        if !have(shell) {
+            continue;
+        }
+        let runtime = root.join(shell).join(format!("complete_me.{shell}"));
+        let (command, setup) = match shell {
+            "fish" => ("fish --no-config", format!("function fish_prompt; echo -n '> '; end; set -g fish_greeting; source {}", runtime.display())),
+            "zsh" => ("zsh -f -i", format!("PS1='> '; autoload -Uz compinit; compinit -u -D; source {}", runtime.display())),
+            _ => ("bash --norc --noprofile -i", format!("PS1='> '; source {}", runtime.display())),
+        };
+        let assign = if shell == "fish" { "set n 3" } else { "n=3" };
+        std::fs::write(e.tmp.join("f"), "5\n").unwrap();
+        let out = e.cmd("zsh")
+            .env("HOME", &e.tmp)
+            .args(["-f", &harness("tmux_keys.zsh"), command, &setup,
+                "2+4=", "TAB", "*", "TAB", "=", "TAB", "-5=", "TAB", "ENTER",
+                assign, "ENTER", "x:=$(echo 7)*$n=", "TAB", "ENTER", "x+1=", "TAB", "ENTER",
+                "echo plain a=b", "ENTER",
+                // Command output is reused within a line, never after Ctrl-C.
+                "$(cat f)*2=", "TAB", "CTRL-C", "echo 7 > f", "ENTER", "$(cat f)*2=", "TAB", "ENTER"])
+            .output().unwrap();
+        let screen = String::from_utf8_lossy(&out.stdout);
+        let rows: Vec<&str> = screen.lines().map(str::trim_end).collect();
+        for expected in [
+            "> 2+4=6*6=36-5=31", " 1  2+4   = 6", " 2  6*6   = 36", " 3  36-5  = 31",
+            "> x:=$(echo 7)*$n=21", "in  $(echo 7)          → 7", "in  $n                 → 3",
+            " 1  x := $(echo 7)*$n  = 21", "> x+1=22", " 1  x+1  = 22",
+            "> echo plain a=b", "plain a=b", "> $(cat f)*2=14", " 1  $(cat f)*2  = 14",
+        ] {
+            assert!(rows.contains(&expected), "{shell}: missing {expected:?} in\n{screen}");
+        }
+        assert!(!screen.contains("not found") && !screen.contains("Unknown command") && !screen.contains("No matches"), "{shell}:\n{screen}");
     }
 }
 
@@ -2073,4 +2119,132 @@ esac
     assert!(endpoint.stdout.is_empty());
     assert!(e.live("s3://example-bucket/logs/", &["env", "AWS_CONFIG_FILE=./project.ini", "aws", "s3", "ls"]).is_empty());
     assert_eq!(std::fs::read(e.tmp.join("s3.calls")).unwrap(), before);
+}
+
+/// The first Tab after a wrapper (sudo, timeout, arch, …) or a separator generates and loads the
+/// wrapped command's completion: real interactive fish and bash in a pty, and zsh's completion system.
+#[test]
+fn wrappers_and_separators_reach_the_wrapped_command_on_the_first_tab() {
+    if !have("zsh") {
+        return; // the pty harnesses run under zsh's zpty
+    }
+    let e = Env::new("wrappers");
+    e.executable("wrapdemo", "case \"$1\" in\n  alpha) echo a ;;\n  beta) echo b ;;\nesac");
+    let gen = e.tmp.join("cache/complete-me");
+    let fresh = || {
+        for file in ["fish/wrapdemo.fish", "bash/wrapdemo", "zsh/wrapdemo.zsh", "json/wrapdemo.json"] {
+            let _ = std::fs::remove_file(gen.join(file));
+        }
+    };
+    let pty = |shell: &str, line: &str| -> String {
+        let (script, runtime) = match shell {
+            "fish" => ("fish_pty.zsh", "shell/fish/complete_me.fish"),
+            _ => ("bash_pty.zsh", "shell/bash/complete_me.bash"),
+        };
+        let runtime = Path::new(env!("CARGO_MANIFEST_DIR")).join(runtime);
+        let out = e.cmd("zsh").args(["-f", &harness(script), runtime.to_str().unwrap(), line]).env("CM_PTY_WAIT", "2.5").output().unwrap();
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    };
+    for line in ["sudo -u root wrapdemo a", "true && sudo wrapdemo a", "timeout 5 wrapdemo a", "make 2>&1 | wrapdemo a"] {
+        if have("fish") {
+            fresh();
+            let out = pty("fish", line);
+            assert!(out.lines().any(|l| l.starts_with("alpha")) || out.contains("wrapdemo alpha"), "fish {line:?}: {out}");
+        }
+        fresh();
+        let out = pty("bash", line);
+        assert!(out.contains("wrapdemo alpha"), "bash {line:?}: {out}");
+    }
+    let mut zsh_lines = vec!["sudo -u root wrapdemo a", "true && nice -n 5 wrapdemo a"];
+    if cfg!(target_os = "macos") {
+        zsh_lines.extend(["arch -arm64 wrapdemo a", "echo x | xcrun wrapdemo a"]);
+    }
+    for line in zsh_lines {
+        fresh();
+        let got = e.zsh(line, None);
+        assert!(got.iter().any(|(_, w)| w == "alpha"), "zsh {line:?}: {got:?}");
+    }
+}
+
+/// A program typed by its path (for example a tool inside an app bundle) gets the generated
+/// completions for its name: fish needs them bound to the path; bash and zsh fall back to the
+/// name themselves.
+#[test]
+fn a_program_typed_by_its_path_uses_the_completions_for_its_name() {
+    if !have("zsh") {
+        return; // the pty harnesses run under zsh's zpty
+    }
+    let e = Env::new("bypath");
+    // ztbundle exists only inside the bundle: completions generated for it, not on PATH.
+    let gen = e.tmp.join("cache/complete-me");
+    for (from, to) in [("fish/zerotier-cli.fish", "fish/ztbundle.fish"), ("bash/zerotier-cli", "bash/ztbundle"), ("zsh/zerotier-cli.zsh", "zsh/ztbundle.zsh")] {
+        let text = std::fs::read_to_string(gen.join(from)).unwrap().replace("zerotier-cli", "ztbundle").replace("zerotier_cli", "ztbundle");
+        std::fs::write(gen.join(to), text).unwrap();
+    }
+    let prog = e.tmp.join("apps/Demo.app/Contents/MacOS/ztbundle");
+    std::fs::create_dir_all(prog.parent().unwrap()).unwrap();
+    std::fs::write(&prog, "#!/bin/sh\nexit 1\n").unwrap();
+    std::fs::set_permissions(&prog, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let line = format!("{} list", prog.display());
+    if have("fish") {
+        let runtime = Path::new(env!("CARGO_MANIFEST_DIR")).join("shell/fish/complete_me.fish");
+        let out = e.cmd("zsh").args(["-f", &harness("fish_pty.zsh"), runtime.to_str().unwrap(), &line]).output().unwrap();
+        let out = String::from_utf8_lossy(&out.stdout);
+        assert!(out.lines().any(|l| l.starts_with("listnetworks")) || out.contains("ztbundle listnetworks"), "fish: {out}");
+    }
+    let got = e.zsh(&line, None);
+    assert!(got.iter().any(|(_, w)| w == "listnetworks"), "zsh: {got:?}");
+}
+
+#[test]
+fn generated_file_options_complete_link_names_and_linked_directories() {
+    let e = Env::new("file-links");
+    e.executable("linktool", "exit 0");
+    let model = parse::parse_help("Options:\n  --input FILE  Input file\n", "linktool", "help");
+    let dir = e.tmp.join("cache/complete-me");
+    std::fs::write(dir.join("fish/linktool.fish"), render::fish(&model).unwrap()).unwrap();
+    std::fs::write(dir.join("bash/linktool"), render::bash(&model).unwrap()).unwrap();
+    std::fs::write(dir.join("zsh/linktool.zsh"), render::zsh(&model).unwrap()).unwrap();
+    std::fs::create_dir(e.tmp.join("original")).unwrap();
+    std::fs::write(e.tmp.join("original/data"), "").unwrap();
+    std::fs::hard_link(e.tmp.join("original/data"), e.tmp.join("link-hard")).unwrap();
+    std::os::unix::fs::symlink("original/data", e.tmp.join("link-sym")).unwrap();
+    std::os::unix::fs::symlink("original", e.tmp.join("link-dir")).unwrap();
+    for shell in ["fish", "bash", "zsh"].into_iter().filter(|s| have(s)) {
+        for (prefix, expected) in [("link-", &["link-hard", "link-sym"][..]), ("link-dir/d", &["link-dir/data"][..])] {
+            let line = format!("linktool --input {prefix}");
+            let candidates = match shell {
+                "fish" => e.fish(&line),
+                "bash" => e.bash(&line, &[], None, false),
+                _ => e.zsh(&line, None).into_iter().map(|(_, v)| v).collect(),
+            };
+            for name in expected {
+                // zsh's _files passes only the basename to compadd after a slash.
+                let shown = if shell == "zsh" { name.rsplit('/').next().unwrap() } else { name };
+                assert!(candidates.iter().any(|v| v == shown || v == name), "{shell}: {line}: {candidates:?}");
+            }
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn apple_command_completions_reach_each_shell() {
+    let e = Env::new("apple-tools");
+    let out = e.cmd("complete-me").args(["gen", "--quick", "--force", "eslogger", "security"]).output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    for (line, expected) in [
+        ("eslogger ex", "exec"),
+        ("eslogger --format j", "json"),
+        ("security list-keychains -d sys", "system"),
+    ] {
+        for shell in ["fish", "bash", "zsh"].into_iter().filter(|s| have(s)) {
+            let values = match shell {
+                "fish" => e.fish(line),
+                "bash" => e.bash(line, &[], None, false),
+                _ => e.zsh(line, None).into_iter().map(|(_, v)| v).collect(),
+            };
+            assert!(values.iter().any(|v| v == expected), "{shell}: {line}: {values:?}");
+        }
+    }
 }

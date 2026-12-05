@@ -442,8 +442,17 @@ fn compute_with_right(line: &Line, right: &str, history: &[String], want_clip: b
         }
     }
 
+    // macOS log predicates: the whole predicate so far with its next piece, single-quoted.
+    if cmd == "log" && crate::live::macos_log::predicate_slot(words) && line.scope.blocker("log").is_none() {
+        let rows = crate::live::macos_log::predicate(cur, words).into_iter().map(|(v, d)| (sq(&v), d)).collect();
+        push(&mut out, "pred", rows);
+        out.replace = true;
+        return out;
+    }
     // Regex patterns: only these make sense in the pattern slot. Quoted, so they paste safely.
-    if regex_slot(words) {
+    // A word starting with - is an option (rg --colo…) unless it follows -e/--regexp.
+    let after_e = words.last().is_some_and(|p| ["-e", "--regexp", "--expression"].contains(&p.as_str()));
+    if regex_slot(words) && (after_e || !cur.starts_with('-')) {
         let rows = rx::candidates(words, &line.raw).into_iter().map(|(v, d)| (sq(&v), d)).collect();
         push(&mut out, "regex", rows);
         out.replace = true;
@@ -538,7 +547,7 @@ fn compute_with_right(line: &Line, right: &str, history: &[String], want_clip: b
 /// The unquoted value of a row (regex rows arrive single-quoted, find's `\;` and `\(` escaped).
 fn bare(g: &str, v: &str) -> String {
     match g {
-        "regex" if v.len() >= 2 && v.starts_with('\'') && v.ends_with('\'') => v[1..v.len() - 1].replace("'\\''", "'"),
+        "regex" | "pred" if v.len() >= 2 && v.starts_with('\'') && v.ends_with('\'') => v[1..v.len() - 1].replace("'\\''", "'"),
         "find" if v.starts_with('\\') => v[1..].to_string(),
         _ => v.to_string(),
     }
@@ -573,7 +582,8 @@ fn bash_replacement(raw: &str, g: &str, v: &str, breaks: &str, token: Option<&cr
     } else {
         (None, b)
     };
-    let more_to_type = token.is_some() || b.ends_with(['/', '=']) || (g == "live" && b.ends_with(':'));
+    // A log predicate grows clause by clause inside one quote: never close it.
+    let more_to_type = token.is_some() || b.ends_with(['/', '=']) || (g == "live" && b.ends_with(':')) || g == "pred";
     // Bash history expansion can rewrite an exclamation point inside double quotes.
     if open == Some('"') && b.contains('!') && g == "live" { return None; }
     Some(match open {
@@ -585,7 +595,9 @@ fn bash_replacement(raw: &str, g: &str, v: &str, breaks: &str, token: Option<&cr
                 .map(|(i, c)| i + c.len_utf8())
                 .unwrap_or(0);
             let part = b.strip_prefix(&raw[..cut]).unwrap_or(b);
-            if token.is_none() && cut == 0 && matches!(g, "regex" | "find") {
+            if token.is_none() && cut == 0 && g == "pred" {
+                format!("'{}", b.replace('\'', "'\\''"))
+            } else if token.is_none() && cut == 0 && matches!(g, "regex" | "find") {
                 v.to_string()
             } else if matches!(g, "ssh" | "live") {
                 // Keep the typed prefix visible to Readline, including ~ in ssh paths.
@@ -785,6 +797,12 @@ mod tests {
     fn engine_modes() {
         let o = compute(&split_line("grep -E "), &[], false);
         assert!(o.replace && o.rows.iter().all(|r| r.0 == "regex" && r.1.starts_with('\'')));
+        // An option being typed is left to the command's own completions…
+        let o = compute(&split_line("rg --colo"), &[], false);
+        assert!(!o.replace && o.rows.iter().all(|r| r.0 != "regex"), "{:?}", o.rows);
+        // …but after -e a leading dash is part of the pattern.
+        let o = compute(&split_line("rg -e -fo"), &[], false);
+        assert!(o.replace && o.rows.iter().all(|r| r.0 == "regex"));
         let o = compute(&split_line("find . -type "), &[], false);
         assert!(o.replace && o.rows.iter().any(|r| r.1 == "f"));
         let o = compute(&split_line("find . -name x -exec rm {} "), &[], false);

@@ -191,27 +191,25 @@ pub(super) fn candidates(words: &[String], current: &str) -> Rows {
     } else {
         kind
     };
+    // Fields are quoted by tmux (#{q:…}) and separated by spaces: tmux 3.8 turns tabs and
+    // other control characters in -F output into underscores.
     let (cmd, extra, format) = match kind {
         "session" => (
             "list-sessions",
             "",
-            "#{session_name}\t#{session_windows} windows\t#{?session_attached,attached,detached}\t#{session_id}",
+            "#{q:session_name} #{session_windows} #{?session_attached,attached,detached} #{q:session_id}",
         ),
         "window" => (
             "list-windows",
             "-a",
-            "#{session_name}:#{window_index}\t#{window_name}\t#{window_panes} panes\t#{window_id}",
+            "#{q:session_name}:#{window_index} #{q:window_name} #{window_panes} #{q:window_id}",
         ),
         "pane" => (
             "list-panes",
             "-a",
-            "#{session_name}:#{window_index}.#{pane_index}\t#{window_name}\t#{pane_current_command}\t#{pane_id}",
+            "#{q:session_name}:#{window_index}.#{pane_index} #{q:window_name} #{q:pane_current_command} #{q:pane_id}",
         ),
-        "client" => (
-            "list-clients",
-            "",
-            "#{client_name}\t#{session_name}\t#{client_termname}\t",
-        ),
+        "client" => ("list-clients", "", "#{q:client_name} #{q:session_name} #{q:client_termname} ''"),
         _ => return vec![],
     };
     let mut argv = vec!["-N", cmd];
@@ -223,7 +221,15 @@ pub(super) fn candidates(words: &[String], current: &str) -> Rows {
     query("tmux", &scope, &argv)
         .lines()
         .filter_map(|row| {
-            let fields = row.split('\t').map(str::to_string).collect::<Vec<_>>();
+            let mut fields = crate::util::shell_words(row);
+            if fields.len() != 4 {
+                return None;
+            }
+            match kind {
+                "session" => fields[1] = format!("{} windows", fields[1]),
+                "window" => fields[2] = format!("{} panes", fields[2]),
+                _ => {}
+            }
             let target = fields.first()?.as_str();
             let id = fields.last()?.as_str();
             let target = if !id.is_empty() && value.starts_with(['$', '@', '%']) {

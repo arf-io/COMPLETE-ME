@@ -44,6 +44,8 @@ pub struct Command {
     pub options: Vec<Opt>,
     pub subcommands: IndexMap<String, Command>,
     pub takes_files: bool,
+    /// A synopsis explicitly names a file operand, even when the command has no flags.
+    pub(crate) documented_file_operand: bool,
     pub sources: Vec<String>,
 }
 
@@ -56,6 +58,7 @@ impl Command {
             options: vec![],
             subcommands: IndexMap::new(),
             takes_files: true,
+            documented_file_operand: false,
             sources: vec![],
         }
     }
@@ -121,6 +124,7 @@ impl Command {
             }
         }
         self.takes_files = self.takes_files && other.takes_files;
+        self.documented_file_operand |= other.documented_file_operand;
         for s in other.sources {
             if !self.sources.contains(&s) {
                 self.sources.push(s);

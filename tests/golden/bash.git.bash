@@ -13,9 +13,12 @@ _complete_me_git() {
     if [[ -n $flag ]]; then
         case "$flag_path|$flag" in
         '|-C') mapfile -t COMPREPLY < <(compgen -f -- "$value"); compopt -o filenames 2>/dev/null || true;;
+        '|-c') COMPREPLY=();;
         '|--exec-path') mapfile -t COMPREPLY < <(compgen -f -- "$value"); compopt -o filenames 2>/dev/null || true;;
         '|--git-dir') mapfile -t COMPREPLY < <(compgen -f -- "$value"); compopt -o filenames 2>/dev/null || true;;
         '|--work-tree') mapfile -t COMPREPLY < <(compgen -f -- "$value"); compopt -o filenames 2>/dev/null || true;;
+        '|--namespace') COMPREPLY=();;
+        '|--config-env') COMPREPLY=();;
             *) return;;
         esac
         compopt +o default +o bashdefault 2>/dev/null || true

@@ -14,9 +14,9 @@ complete -c zerotier-cli -n '__complete_me_at zerotier_cli_dd989c' -k -a '(__com
 complete -c zerotier-cli -n '__complete_me_at zerotier_cli_dd989c' -s 'h' -d 'Display this help'
 complete -c zerotier-cli -n '__complete_me_at zerotier_cli_dd989c' -s 'v' -d 'Show version'
 complete -c zerotier-cli -n '__complete_me_at zerotier_cli_dd989c' -s 'j' -d 'Display full raw JSON output'
-complete -c zerotier-cli -n '__complete_me_at zerotier_cli_dd989c' -s 'D' -d 'ZeroTier home path for parameter auto-detect' -rF
-complete -c zerotier-cli -n '__complete_me_at zerotier_cli_dd989c' -s 'p' -d 'HTTP port (default: auto)' -x -a '(__complete_me_hist_optvals zerotier-cli -p)'
-complete -c zerotier-cli -n '__complete_me_at zerotier_cli_dd989c' -s 'T' -d 'Authentication token (default: auto)' -r -a '(__complete_me_hist_optvals zerotier-cli -T)'
+complete -c zerotier-cli -n '__complete_me_at zerotier_cli_dd989c' -s 'D' -d 'ZeroTier home path for parameter auto-detect ‹path: file›' -rF
+complete -c zerotier-cli -n '__complete_me_at zerotier_cli_dd989c' -s 'p' -d 'HTTP port (default: auto) ‹port: number›' -x -a '(__complete_me_hist_optvals zerotier-cli -p)'
+complete -c zerotier-cli -n '__complete_me_at zerotier_cli_dd989c' -s 'T' -d 'Authentication token (default: auto) ‹token›' -x -a '(__complete_me_hist_optvals zerotier-cli -T)'
 complete -c zerotier-cli -n '__complete_me_at zerotier_cli_dd989c info' -k -a '(__complete_me_hist_args zerotier-cli info)'
 complete -c zerotier-cli -n '__complete_me_at zerotier_cli_dd989c listpeers' -k -a '(__complete_me_hist_args zerotier-cli listpeers)'
 complete -c zerotier-cli -n '__complete_me_at zerotier_cli_dd989c peers' -k -a '(__complete_me_hist_args zerotier-cli peers)'

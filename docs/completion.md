@@ -4,6 +4,73 @@ COMPLETE-ME integrates with fish 4+, Bash 4.2+, and zsh on Linux and macOS. It c
 completions from help, manuals, and script source. Live providers handle arguments whose values
 depend on a running service, local project, configured account, or repository.
 
+## Generate for every command
+
+Completions are generated on the first Tab for each command. To generate ahead of time for
+everything at once:
+
+    complete-me gen --all-on-path              # every command on PATH (first of each name)
+    complete-me gen --all-executables          # also system dirs and application bundles
+    complete-me gen --all-executables --list   # what would be generated, and from where
+    complete-me gen --all-on-path --limit 100  # a sample first
+
+- **--all-executables** adds `/bin`, `/sbin`, `/usr/bin`, `/usr/sbin`, `/usr/local/bin`,
+  `/usr/local/sbin` and `/opt/homebrew/{bin,sbin}` when they are not on PATH, and the programs in
+  the `MacOS`, `bin`, `sbin`, `Helpers` and `libexec` folders of `/Applications/**.app`,
+  `/System/Applications` and `~/Applications`. Bundle programs are never run: only their
+  manual page and a static read of scripts are used. Their completions apply when you type the
+  program's path, and a command on PATH with the same name always wins.
+- Commands that fish already completes are left alone, so their completions are not shadowed.
+  **--force** regenerates everything, including those.
+- Runs are resumable: results younger than a week, made by the same version, are kept, so
+  running again continues where a run stopped. After an upgrade the next run regenerates them.
+  **--refresh** regenerates what COMPLETE-ME generated before.
+- **--jobs N** sets how many commands are processed at a time (default: half the CPUs, at most
+  eight). One bulk run is allowed at a time.
+- Each command is worked out in its own process and gets two minutes
+  (`COMPLETE_ME_GEN_TIMEOUT=SECONDS` to change). One that takes longer is skipped, reported as
+  timed out, and not retried for a week unless you pass **--force**.
+- Each command's outcome is written to `~/.cache/complete-me/log/gen-all.tsv`: generated (with
+  option and subcommand counts and sources), up to date, native, nothing found, timed out, refused or
+  failed.
+
+### Man pages with verbs
+
+Tools like `tmutil`, `hdiutil`, `diskutil`, `launchctl`, `security` and `defaults` document every
+verb in one man page. COMPLETE-ME reads the page's mdoc source (`man -w`, gzip'd pages and `.so`
+redirects included), so each verb gets the options listed under it:
+
+    hdiutil attach -mo<Tab>      # -mount -mountpoint -mountrandom -mountroot: attach's own
+    hdiutil create -mo<Tab>      # -mode: create's, not attach's
+    tmutil startbackup -<Tab>    # -a --auto, -b --block, -r --rotation, -d --destination
+
+fish ships its own completions for `tmutil`, `diskutil`, `launchctl` and `defaults`, and
+COMPLETE-ME leaves those alone; the models above apply in bash and zsh, and in fish after
+`complete-me gen --force NAME`.
+
+- A verb is an item in a VERBS, COMMANDS or SUBCOMMANDS section when the synopsis takes a verb
+  (`Ar verb`, `Ar subcommand`, or names one), or anywhere else when three or more items are words
+  of the synopsis (`defaults read`). A COMMANDS section of a program with its own prompt (`ed`,
+  `sftp`, `tftp`, `mg`) is not a list of verbs.
+- Options in a list under a verb, in the verb's head (`Op Fl a | -auto`), or in a "VERB
+  OPTIONS" section belong to that verb. Letter clusters (`Op Fl ap`) are split unless the page
+  defines the word as a flag (`-force`).
+- `--help` and the rendered page only add options the source does not mention anywhere, so a
+  tool whose `--help` prints every verb's usage does not put verb flags back at the top.
+- Subcommands that `--help` or the rendered page also list are still asked `SUB --help`, as
+  before, and add the options the page lacks; verbs only the page names are not run.
+
+On this Mac, 32 of the 1,186 mdoc pages in `/usr/share/man` have verbs, and 267 options moved
+from the top level to their verb.
+
+### Sandbox and storage
+
+`--help` probes run in the sandbox described in the README (bubblewrap on Linux,
+`sandbox-exec` on macOS). Tools whose top-level help advertises `help <command>` are also
+asked `CMD help SUB` for each subcommand. Generated files live in `~/.cache/complete-me`, which
+the shell hooks add to their completion paths. That keeps them apart from completions you or
+your packages install, and `complete-me forget CMD` or deleting the folder removes them.
+
 ## Work inside a command line
 
 Place the cursor at the end of a token or inside one. Tab uses the context to its left. Inside a
@@ -23,6 +90,90 @@ same spelling on a parent. The parser uses the options and aliases discovered fo
 Generated files in an existing cache can be refreshed with `complete-me gen --force COMMAND`.
 Use `complete-me show --json COMMAND` to inspect the model. Bash uses native Readline candidates.
 Its standard completion menu lists candidate values. Fish and zsh can also show descriptions.
+
+## Wrappers, pipelines and lists
+
+Tab completes the command that the cursor's arguments belong to. A line can start with a
+wrapper, a keyword or variable assignments. It can also follow `|`, `|&`, `&&`, `||`, `;`, `&`,
+`(`, `$(` or a backtick. The `&` in a redirection such as `2>&1` or `&>` does not start a new command.
+
+```text
+sudo -u root log s<Tab>            log's subcommands
+true && sudo -C 5 nmap -s<Tab>     nmap's scan types
+make 2>&1 | timeout 30 rg --ty<Tab>
+env FOO=1 nice -n 5 arch -arm64 log show --st<Tab>
+```
+
+COMPLETE-ME knows each wrapper's options that take a value, so it skips `-u root`, `-C 5`,
+`-n 5` and `--user=root`. It also skips the operands that come before the command, such as
+`timeout`'s duration and `chroot`'s new root. Supported wrappers:
+
+- **Privilege:** `sudo`, `doas`, `pkexec`
+- **Environment and priority:** `env`, `nice`, `nohup`, `setsid`, `ionice`
+- **Timing and power:** `time`, `timeout`, `caffeinate`
+- **Running commands from input or on change:** `xargs`, `watch`, `entr`
+- **Builtins:** `command`, `exec`, `builtin`, `noglob`
+- **macOS:** `arch`, `sandbox-exec`, `taskpolicy`, `xcrun`, `dtruss`
+- **I/O and process control:** `stdbuf`, `chroot`, `flock`, `unbuffer`, `rlwrap`
+- **Tracing and proxies:** `strace`, `ltrace`, `torsocks`, `proxychains`
+- **GNU `g`-prefixed variants**
+
+The first Tab on `sudo CMD` generates CMD's completion when CMD has none. Commands you run are
+learned the same way, so `sudo defaults read | plutil -p -` teaches every command on the line.
+Shell-native wrapper completions keep their own options: `sudo -<Tab>` still lists sudo's flags.
+`complete-me _effective --line 'LINE'` prints the command Tab would complete.
+
+Live values that depend on who runs the command, such as Docker, Kubernetes or GitHub, are not
+looked up after `sudo` or `doas`. Root's daemon, context or login can differ from yours.
+System-wide local inventories still are: `log` predicates, `dd` devices, network interfaces,
+ZFS pools and `launchctl` services.
+
+## macOS `log`
+
+`log <Tab>` lists its commands, and each command offers only its own options. COMPLETE-ME reads
+the options from the installed binary's `log help COMMAND` pages, so they match your macOS
+version. On macOS 27, for example, `log show -P` is the predicate and `-p` is the process, the
+reverse of the manual page. Arguments show what they expect. Enumerated ones complete their
+values: `--style`, `--color`, `--level`, `--type`, `--sort`, `--last`, `--timeout`, `--size`
+and `--count`. Paths complete only where `log` takes a path.
+
+| Slot | Values |
+|---|---|
+| `--predicate`, `--highlight-predicate` | Predicate building blocks: fields, comparisons, values, `AND`/`OR` |
+| `--process` | Running processes (names, or PIDs once you type a digit) and recently logging ones |
+| `--subsystem`, `--category` | Subsystems on this Mac; the categories of the selected subsystem |
+| `--sender` | Libraries and frameworks that logged recently |
+| `--mode` | `key:value` pairs valid for the chosen scope, comma-separated |
+| `--start`, `--end` | Today, yesterday, an hour ago, now, `@unixtime` |
+| `--user`, `--timezone` | Local accounts and UIDs; `local` and zoneinfo names |
+
+### Predicates
+
+Tab builds a predicate one piece at a time inside one open quote. After `--predicate `, Tab
+offers the fields, each with its type and meaning. Next come the comparisons that fit the
+field's type. Then the values for that field:
+
+- **`subsystem`:** subsystems on this Mac, most active first.
+- **`category`:** categories of the subsystem already in the predicate.
+- **`process` and `sender`:** running and recently logging ones.
+- **`messageType` and `eventType`:** their fixed values.
+- **`date`:** preset times, inserted as `CAST(…, "NSDate")`, the date form `log` compares correctly.
+
+Last comes `AND`, `OR`, `AND NOT` or `)`. Shorthand (`s=com.apple.xpc and type=error`) and
+aliases from `~/.logrc` also complete. In fish, choices appear in fish's pager with their
+explanations. Picking one closes the quote, and the next Tab reopens an unfinished predicate.
+In zsh, Tab completes the first word of a predicate; for later clauses inside the quote, use the builder.
+
+Ctrl+Alt+P (or Alt+Shift+P where the terminal reports it, as Ghostty and kitty do) opens the guided builder, also available as `complete-me log-predicate`. It walks
+through four steps: field › comparison › value › next. Each step is a searchable list with
+explanations. `IN` marks several values with Tab, and `BETWEEN` asks for the start, then the end. The
+last step test-runs the predicate against the last minute of logs before putting it on your
+command line. The builder needs fzf.
+
+Tab never reads the log store itself. A background `complete-me _log-catalog` reads 20 minutes of
+logs at most every six hours and records which subsystems, categories, processes and senders
+appeared, with counts. Set `COMPLETE_ME_NO_LOG_CATALOG=1` to turn it off; subsystems with logging
+preferences installed and running processes are still offered.
 
 ## Live providers
 
@@ -392,26 +543,90 @@ invocation with the quoted command in the editor. Review it, then press Enter to
 
 ## Calculator
 
-Enter an arithmetic expression ending in **=** and press **Tab**. For example, **2*34=**
-becomes **2*34=68** in the editor. Use **ans** for the latest Tab result in that shell session.
-Clear the working line with **Ctrl+C** when you want a fresh prompt.
+Type an arithmetic expression ending in **=** and press **Tab**. The answer appears after
+the equals sign: **2*34=** becomes **2*34=68**.
 
-To chain calculations on one line, leave a space after the answer and type an opening
-parenthesis. Press Tab there to insert the previous result. Continue with **/3)^2=** and
-press Tab again. In a chain, Tab also inserts the last answer after an operator or comma.
-A negative answer is parenthesized when inserted as an operand.
+### Chains
 
-Run standalone calculations with:
+A line can hold any number of steps. The number after each **=** is that step's answer and
+the first operand of the next step. Tab right after **=** works out the step before it. Tab
+after an operator, an opening parenthesis or a comma inserts the latest answer:
+
+    2+4=⇥*⇥=⇥-5=⇥     →   2+4=6*6=36-5=31
+
+A negative answer counts as one operand, so **2-5=-3^2=** is 9. Steps keep full precision
+between them. You can also start a new expression after an answer by typing a space, for
+example **2*34=68 (68/3)^2=**. **ans** is the latest answer, on the line or from an earlier
+Tab in the same shell session.
+
+### Receipt
+
+Press **Enter** on a calculation line to print a numbered receipt instead of running the
+line as a command. The line goes into shell history (unless it starts with a space), and
+the prompt comes back empty:
+
+    > 2+4=6*6=36-5=31
+     1  2+4   = 6
+     2  6*6   = 36
+     3  36-5  = 31
+
+If you edit an answer by hand, the receipt still shows the correct value and adds
+**(line shows …)**. The chain continues from the number that is on the line. Enter only
+takes over a line that is a complete calculation. A command such as **git config a=b**,
+an assignment such as **FOO=1 cmd** or **x=5**, and any line the calculator cannot read
+run as usual.
+
+### Variables
+
+- **name := expr** assigns inside a step and shows in the receipt: **x:=2+4=⇥*x=⇥** gives
+  **x:=2+4=6*x=36**.
+- At the start of a chain, **x=2+4=⇥** assigns too. A plain **x=5** stays a shell
+  assignment.
+- **;** separates statements, and **name=expr;** assigns: **rate=0.5; 10*rate=⇥** gives 5.
+- Variables assigned on a line you submit with Enter stay available by bare name, such as
+  **x+1=**, for the rest of that shell session. They never change shell variables.
+- **$name** and **${name}** read a shell variable.
+- **$(command)** and backticks read the first number a command prints. For example,
+  **$(wc -l < notes.txt)/7=** works with **wc**, **awk**, **jq**, **pbpaste**, **curl** and any
+  other command that prints a number. **$((…))** is plain arithmetic.
+
+The shell resolves variables and runs commands itself, in your session with your functions.
+That happens only when the rest of the line is a valid calculation. Each command runs once
+per line: later Tabs and the receipt reuse the value from the first Tab, and a new line
+(after Enter or Ctrl+C) runs it again. Fish has no backticks and uses **$(…)**.
+
+### Standalone
 
     complete-me calc 'sqrt(144) + log(1000, 10)'
     complete-me calc 'round(sin(rad(90))) + hypot(3, 4)'
     complete-me calc --last 68 '(ans/3)^2'
     complete-me calc '10! / (3! * 7!)'
+    complete-me calc --receipt 'x:=2+4=6*x=36-5=31'
 
 The calculator uses double-precision arithmetic. Power accepts **^** or **\*\*** and binds
 right-to-left. Division, modulo, and multiplication share precedence. Factorial binds before
 power. Trig takes radians, with **rad(x)** and **deg(x)** for conversion. Constants include
 **pi**, **tau**, and **e**. Scientific notation, square and cube roots, logarithms, rounding,
 and two-argument min/max and hypotenuse are supported. The standalone command reports invalid,
-undefined, or out-of-range results. Expressions are evaluated as numeric input. Set
-**COMPLETE_ME_NO_CALC=1** before loading the shell hooks to disable calculator Tab handling.
+undefined, or out-of-range results. Set **COMPLETE_ME_NO_CALC=1** before loading the shell
+hooks to turn off calculator Tab and Enter handling.
+
+## Links and macOS command coverage
+
+A symbolic link to an executable and a hard link to it each get completions under the
+name you type. A command reached through a link can have its own help and manual.
+Dangling links, link loops, directories and files without an executable bit are skipped
+during command discovery. In file argument slots, Tab offers hard-linked files and
+symbolic links by name and can continue inside a linked directory.
+
+For Apple tools, inspect the installed version with `complete-me show --quick security`.
+For example, `security list-keychains -d` takes a preference domain, and
+`security find-certificate -c` takes a name. `eslogger ex<Tab>` offers event names
+from the Mac's own `/usr/bin/eslogger --list-events` output. `eslogger --format`
+offers `json`; `--select` takes a path prefix on versions that advertise it.
+
+Shell-native completions, manual pages, help output and script declarations supply
+different kinds of information. Programs whose only documented argument is a file, such as `afinfo audiofile`,
+get a file completion. Commands with no discoverable interface use ordinary shell completion. Runtime values such as account
+objects or service identifiers need a provider. Bulk generation records the outcome
+for each command in `~/.cache/complete-me/log/gen-all.tsv`.

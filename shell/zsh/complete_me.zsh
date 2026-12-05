@@ -31,12 +31,15 @@ typeset -g _cm_prev_default="${_comps[-default-]:-_default}"
 # ---------------------------------------------------------------- generate on miss
 
 _complete_me_loader() {
-    local cmd=${words[1]:t} f
+    local cmd=${words[1]:t} f prog=${(Q)words[1]} by_path=
+    # A program typed by its path (an app bundle tool) uses what was generated for its name.
+    [[ $prog == '~/'* ]] && prog=$HOME/${prog#\~/}
+    [[ $prog == */* && -f $prog && -x $prog ]] && by_path=1
     # The command hash can miss an executable created after the first Tab.
     if [[ $cmd == [A-Za-z0-9_][A-Za-z0-9_.+-]# ]] &&
-        { (( $+commands[$cmd] )) || whence -p -- "$cmd" >/dev/null; }; then
+        { [[ -n $by_path ]] || (( $+commands[$cmd] )) || whence -p -- "$cmd" >/dev/null; }; then
         f=$_cm_zsh_cache/$cmd.zsh
-        if [[ ! -r $f ]]; then
+        if [[ ! -r $f && -z $by_path ]]; then
             complete-me gen --quick --quiet -- $cmd 2>/dev/null
             [[ -r $f ]] && { complete-me gen --quiet -- $cmd &>/dev/null &! }
         fi
@@ -52,6 +55,36 @@ _complete_me_loader() {
     $_cm_prev_default "$@"
 }
 compdef _complete_me_loader -default-
+
+# ---------------------------------------------------------------- wrappers zsh does not know
+
+# zsh's own _sudo, _env, _nice, _timeout … hand the rest of the line to _normal. For wrappers
+# without a zsh completion, find where the wrapped command starts (complete-me _effective --words)
+# and do the same. In the wrapper's own options, its generated completion runs.
+_cm_wrapper() {
+    local -a eff
+    eff=("${(@ps:\t:)$(command complete-me _effective --words -- "${(@)words[1,CURRENT-1]}" "$PREFIX$SUFFIX" 2>/dev/null)}")
+    case $eff[1] in
+        args)
+            shift $(( eff[3] )) words
+            (( CURRENT -= eff[3] ))
+            _normal
+            ;;
+        command)
+            shift $(( eff[2] )) words
+            (( CURRENT -= eff[2] ))
+            _normal
+            ;;
+        *) _complete_me_loader "$@" ;;
+    esac
+}
+() {
+    local w
+    for w in pkexec gnohup unbuffer ccache rlwrap torsocks gnice gtime arch sandbox-exec taskpolicy flock xcrun \
+        proxychains proxychains4 caffeinate-run; do
+        (( $+_comps[$w] )) || compdef _cm_wrapper $w
+    done
+}
 
 # ---------------------------------------------------------------- extras on every TAB
 
@@ -76,9 +109,9 @@ _complete_me_extras() {
         in_word=1
         mode=${mode%-in-word}
     fi
-    local -A label=(regex 'regex building blocks' find 'find' ssh 'ssh options' live 'live values' clip 'from the clipboard'
+    local -A label=(regex 'regex building blocks' pred 'log predicate' find 'find' ssh 'ssh options' live 'live values' clip 'from the clipboard'
         hist 'used here before' histopt 'given to this option before')
-    local -a groups=(regex find ssh live clip histopt hist)
+    local -a groups=(regex pred find ssh live clip histopt hist)
     local added=0
     for g in $groups; do
         local -a ws=() ds=()
@@ -87,6 +120,10 @@ _complete_me_extras() {
             w=${row#*$'\t'}; d=${w#*$'\t'}; w=${w%%$'\t'*}
             # inside an open quote zsh does the quoting: hand it the bare pattern
             [[ -n $compstate[quote] && ( $g == regex || $g == find ) ]] && w=${(Q)w}
+            # a predicate keeps its inner "…": drop only the outer single quotes
+            if [[ -n $compstate[quote] && $g == pred ]]; then
+                w=${w#\'}; w=${w%\'}; w=${w//\'\\\'\'/\'}
+            fi
             ws+=("$w")
             if [[ -n $d ]]; then printf -v d '%-28s  -- %s' "$w" "$d"; ds+=("$d"); else ds+=("$w"); fi
         done
@@ -94,7 +131,7 @@ _complete_me_extras() {
         # history keeps its most-recent-first order (-V); regex and find words arrive quoted (-Q)
         local -a opts=(-U -l -X "%B${label[$g]}%b" -d ds)
         if [[ $g == hist* ]]; then opts+=(-V "cm-$g"); else opts+=(-J "cm-$g"); fi
-        [[ ( $g == regex || $g == find ) && -z $compstate[quote] ]] && opts+=(-Q)
+        [[ ( $g == regex || $g == pred || $g == find ) && -z $compstate[quote] ]] && opts+=(-Q)
         if (( in_word )); then
             opts+=(-S '')
         elif [[ $g == ssh || $g == live ]]; then
@@ -193,13 +230,26 @@ fi
 
 _complete_me_pregen() {
     [[ -n ${COMPLETE_ME_NO_PREGEN-} ]] && return 0
-    local cmd=${${(z)1}[1]}
-    [[ $cmd == [A-Za-z0-9_][A-Za-z0-9_.+-]# ]] || return 0
-    (( $+_comps[$cmd] )) && return 0
-    (( $+commands[$cmd] )) || return 0
-    [[ -e $_cm_zsh_cache/$cmd.zsh ]] && return 0
-    { complete-me gen --quiet -- $cmd &>/dev/null &! }
+    # Hooks run with the user's options; the name pattern below needs extended globbing.
+    setopt localoptions extendedglob
+    local -a cmds=(${${(z)1}[1]})
+    # Pipelines, lists and wrappers: learn every command on the line (sudo log show | rg x).
+    if [[ $1 == *[\|\;\&\(\)\`\{]* || -n ${(M)${cmds[1]:t}:#(${(j:|:)_cm_wrapper_names})} || $cmds[1] == [A-Za-z_]*=* ]]; then
+        cmds=(${(f)"$(command complete-me _effective --all --line "$1" 2>/dev/null)"})
+    fi
+    local cmd
+    for cmd in $cmds; do
+        [[ $cmd == [A-Za-z0-9_][A-Za-z0-9_.+-]# ]] || continue
+        (( $+_comps[$cmd] )) && continue
+        (( $+commands[$cmd] )) || continue
+        [[ -e $_cm_zsh_cache/$cmd.zsh ]] && continue
+        { complete-me gen --quiet -- $cmd &>/dev/null &! }
+    done
 }
+typeset -ga _cm_wrapper_names=(sudo doas pkexec env genv nice gnice nohup gnohup setsid unbuffer ccache
+    caffeinate-run rlwrap entr torsocks time gtime timeout gtimeout caffeinate xargs gxargs command exec builtin
+    noglob nocorrect arch sandbox-exec taskpolicy stdbuf gstdbuf watch chroot gchroot flock ionice xcrun dtruss
+    strace ltrace proxychains proxychains4)
 autoload -Uz add-zsh-hook && add-zsh-hook preexec _complete_me_pregen
 
 # ---------------------------------------------------------------- keys: alt-r, alt-x, alt-j, ,snippets
@@ -212,6 +262,23 @@ _cm_insert() {   # insert $1 at the cursor; a % in it marks where the cursor goe
     else
         LBUFFER+=$text
     fi
+}
+
+# alt-P: guided macOS log predicate builder (complete-me log-predicate).
+_complete_me_log_builder() {
+    local out kind text word
+    zle -I
+    out=$(complete-me log-predicate --shell zsh --line "$LBUFFER" </dev/tty) || { zle reset-prompt; return 0 }
+    kind=${out%%$'\t'*} text=${out#*$'\t'}
+    if [[ $kind == replace ]]; then
+        word=${LBUFFER##*[[:space:]]\'}
+        [[ $word == $LBUFFER ]] && word=${LBUFFER##*[[:space:]]}
+        LBUFFER="${LBUFFER%$word}"
+        LBUFFER="${LBUFFER%\'}$text"
+    elif [[ $kind == insert ]]; then
+        LBUFFER+=$text
+    fi
+    zle reset-prompt
 }
 
 _complete_me_regex_builder() {
@@ -255,15 +322,72 @@ _complete_me_recipe_edit() {
 }
 
 _complete_me_calc_tab() {
-    local result
-    if [[ $LBUFFER == *[=+*/%^\(,-] ]]; then
-        if result=$(printf '%s\0%s\0' "$LBUFFER" "$RBUFFER" | command complete-me _calc-edit "${_cm_calc_answer-}"); then
-            typeset -g _cm_calc_answer=${result%%$'\t'*}
-            LBUFFER+=${result#*$'\t'}
-            return 0
-        fi
+    local REPLY
+    if [[ $LBUFFER == *[=+*/%^\(,-] ]] && _cm_calc_run _calc-edit "$LBUFFER" "$RBUFFER"; then
+        typeset -g _cm_calc_answer=${REPLY%%$'\t'*}
+        LBUFFER+=${REPLY#*$'\t'}
+        return 0
     fi
     zle "${_cm_calc_native[$KEYMAP]:-expand-or-complete}"
+}
+
+# Ask the calculator about LEFT/RIGHT (REPLY). When the line reads $vars or runs
+# $(commands), the binary names them (exit 3); they are resolved here, each command once
+# per line, and the question is asked again with the values.
+typeset -ga _cm_calc_vars _cm_calc_ckeys _cm_calc_cvals
+_cm_calc_run() {
+    local -a args=("$1" "${_cm_calc_answer-}")
+    local v row text st i
+    for v in "${_cm_calc_vars[@]}"; do args+=(--var "$v"); done
+    REPLY=$(builtin printf '%s\0%s\0' "$2" "$3" | command complete-me "${args[@]}" 2>/dev/null)
+    st=$?
+    if (( st == 3 )); then
+        for row in "${(@f)REPLY}"; do
+            text=${row#*$'\t'}
+            case ${row%%$'\t'*} in
+                var) [[ $text =~ '^[A-Za-z_][A-Za-z0-9_]*$' ]] || return 1
+                     args+=(--sub "${(P)text-}") ;;
+                cmd) i=${_cm_calc_ckeys[(Ie)$text]}
+                     if (( ! i )); then
+                         _cm_calc_ckeys+=("$text")
+                         _cm_calc_cvals+=("$(eval "$text" </dev/null 2>/dev/null)")
+                         i=${#_cm_calc_ckeys}
+                     fi
+                     args+=(--sub "${_cm_calc_cvals[i]}") ;;
+                *) return 1 ;;
+            esac
+        done
+        REPLY=$(builtin printf '%s\0%s\0' "$2" "$3" | command complete-me "${args[@]}" 2>/dev/null)
+        st=$?
+    fi
+    return st
+}
+
+# Enter on a calculation line prints its receipt instead of running it.
+_complete_me_calc_enter() {
+    local REPLY line=$BUFFER row name keep v
+    if [[ -z ${COMPLETE_ME_NO_CALC-} && $line == *=* && $line != *$'\n'* ]] \
+        && [[ $line =~ '^[[:space:]]*[-+(0-9.$A-Za-z_]' ]] \
+        && ! [[ $line =~ '^[[:space:]]*[A-Za-z_][A-Za-z0-9_.-]*[[:space:]]+[A-Za-z_./~]' ]] \
+        && _cm_calc_run _calc-receipt "$line" "" && [[ -n $REPLY ]]; then
+        _cm_calc_ckeys=() _cm_calc_cvals=()
+        [[ $line == [[:space:]]* ]] || print -rs -- "$line"
+        zle -I
+        for row in "${(@f)REPLY}"; do
+            case ${row%%$'\t'*} in
+                ans) typeset -g _cm_calc_answer=${row#*$'\t'} ;;
+                var) row=${row#*$'\t'}; name=${row%%$'\t'*}
+                     keep=()
+                     for v in "${_cm_calc_vars[@]}"; do [[ $v == $name=* ]] || keep+=("$v"); done
+                     _cm_calc_vars=("${keep[@]}" "$name=${row#*$'\t'}") ;;
+                r) print -r -- "${row#r$'\t'}" ;;
+            esac
+        done
+        BUFFER=
+        return 0
+    fi
+    _cm_calc_ckeys=() _cm_calc_cvals=()
+    zle "${_cm_calc_enter_native[$KEYMAP]:-accept-line}"
 }
 if [[ -z ${COMPLETE_ME_NO_CALC-} ]]; then
     typeset -gA _cm_calc_native
@@ -277,6 +401,20 @@ if [[ -z ${COMPLETE_ME_NO_CALC-} ]]; then
     for _cm_m in emacs viins main; do
         if [[ -n ${_cm_calc_native[$_cm_m]} ]]; then
             bindkey -M "$_cm_m" '^I' _complete_me_calc_tab
+        fi
+    done
+    # Command output is reused only within the line it was typed on.
+    _cm_calc_forget() { _cm_calc_ckeys=() _cm_calc_cvals=() }
+    zle -N _cm_calc_forget
+    autoload -Uz add-zle-hook-widget 2>/dev/null && add-zle-hook-widget line-init _cm_calc_forget
+    # Enter: wrap whatever ^M runs now, so other plugins' accept-line wrappers still run.
+    typeset -gA _cm_calc_enter_native
+    zle -N _complete_me_calc_enter
+    for _cm_m in emacs viins vicmd main; do
+        _cm_key=${${(z)"$(bindkey -M $_cm_m '^M' 2>/dev/null)"}[-1]}
+        if [[ -n $_cm_key && $_cm_key != _complete_me_calc_enter && $_cm_key != undefined-key ]]; then
+            _cm_calc_enter_native[$_cm_m]=$_cm_key
+            bindkey -M "$_cm_m" '^M' _complete_me_calc_enter
         fi
     done
     unset _cm_m _cm_key
@@ -301,6 +439,7 @@ _complete_me_space() {
 if [[ -z ${COMPLETE_ME_NO_KEYS-} ]]; then
     setopt COMPLETE_IN_WORD
     zle -N _complete_me_regex_builder
+    zle -N _complete_me_log_builder
     zle -N _complete_me_explain
     zle -N _complete_me_snippet
     zle -N _complete_me_recipe_edit
@@ -309,6 +448,8 @@ if [[ -z ${COMPLETE_ME_NO_KEYS-} ]]; then
         bindkey -M $_cm_m '^[x' _complete_me_explain
         bindkey -M $_cm_m '^[j' _complete_me_snippet
         bindkey -M $_cm_m '^[R' _complete_me_recipe_edit
+        bindkey -M $_cm_m '^[P' _complete_me_log_builder
+        bindkey -M $_cm_m '^[^P' _complete_me_log_builder
     done
     if [[ -z ${COMPLETE_ME_NO_ABBRS-} ]]; then
         zle -N _complete_me_space

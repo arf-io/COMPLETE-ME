@@ -22,11 +22,11 @@ OPT		-h --human-readable					with -l and -s, print sizes like 1K 234M 2G etc
 OPT		--si					likewise, but use powers of 1000 not 1024
 OPT		-H --dereference-command-line					follow symbolic links listed on the command line
 OPT		--dereference-command-line-symlink-to-dir					follow each command line symbolic link that points to a directory
-OPT		--hide	PATTERN				do not list implied entries matching shell PATTERN (overridden by -a or -A)
+OPT		--hide	PATTERN		text		do not list implied entries matching shell PATTERN (overridden by -a or -A)
 OPT		--hyperlink	WHEN	opt	enum	always=;auto=;never=	hyperlink file names WHEN
 OPT		--indicator-style	WORD		enum	none=;slash=;file-type=;classify=	append indicator with style WORD to entry names: none (default), slash (-p), file-type…
 OPT		-i --inode					print the index number of each file
-OPT		-I --ignore	PATTERN				do not list implied entries matching shell PATTERN
+OPT		-I --ignore	PATTERN		text		do not list implied entries matching shell PATTERN
 OPT		-k --kibibytes					default to 1024-byte blocks for file system usage; used only with -s and per directory…
 OPT		-l					use a long listing format
 OPT		-L --dereference					when showing file information for a symbolic link, show information for the file the…

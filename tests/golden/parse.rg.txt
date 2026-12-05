@@ -1,5 +1,5 @@
 NODE			files	
-OPT		-e --regexp	PATTERN				A pattern to search for
+OPT		-e --regexp	PATTERN		text		A pattern to search for
 OPT		-f --file	PATTERNFILE				Search for patterns from the given file, with one pattern per line
 OPT		--pre	COMMAND		command		For each input PATH, this flag causes ripgrep to search the standard output of COMMAND…
 OPT		--pre-glob	GLOB				This flag works in conjunction with the --pre flag
@@ -7,7 +7,7 @@ OPT		-z --search-zip					This flag instructs ripgrep to search in compressed fil
 OPT		-s --case-sensitive					Execute the search case sensitively
 OPT		--crlf					When enabled, ripgrep will treat CRLF (\r\n) as a line terminator instead of just \n
 OPT		--dfa-size-limit	NUM+SUFFIX?		number		The upper size limit of the regex DFA
-OPT		-E --encoding	ENCODING				Specify the text encoding that ripgrep will use on all files searched
+OPT		-E --encoding	ENCODING		text		Specify the text encoding that ripgrep will use on all files searched
 OPT		--engine	ENGINE		enum	default=;pcre2=;auto=	Specify which regular expression engine to use
 OPT		-F --fixed-strings					Treat all patterns as literals instead of as regular expressions
 OPT		-i --ignore-case					When this flag is provided, all patterns will be searched case insensitively
@@ -46,10 +46,10 @@ OPT		--no-ignore-parent					When this flag is set, filter rules from ignore file
 OPT		--no-ignore-vcs					When given, filter rules from source control ignore files (e.g., .gitignore) are not…
 OPT		--no-require-git					When this flag is given, source control ignore files such as .gitignore are respected…
 OPT		--one-file-system					When enabled, ripgrep will not cross file system boundaries relative to where the search…
-OPT		-t --type	TYPE				This flag limits ripgrep to searching files matching TYPE
-OPT		-T --type-not	TYPE				Do not search files matching TYPE
+OPT		-t --type	TYPE		text		This flag limits ripgrep to searching files matching TYPE
+OPT		-T --type-not	TYPE		text		Do not search files matching TYPE
 OPT		--type-add	TYPESPEC		enum	cpp=;py=;md=	This flag adds a new glob for a particular file type
-OPT		--type-clear	TYPE				Clear the file type globs previously defined for TYPE
+OPT		--type-clear	TYPE		text		Clear the file type globs previously defined for TYPE
 OPT		-u --unrestricted					This flag reduces the level of "smart" filtering
 OPT		-A --after-context	NUM		number		Show NUM lines after each match
 OPT		-B --before-context	NUM		number		Show NUM lines before each match
@@ -59,9 +59,9 @@ OPT		--color	WHEN		enum	never=Colors will never be used;auto=The default;always=
 OPT		--colors	COLOR_SPEC		enum	fg=;bg=	This flag specifies color settings for use in the output
 OPT		--column					Show column numbers (1-based)
 OPT		-C --context	NUM		number		Show NUM lines before and after each match
-OPT		--context-separator	SEPARATOR				The string used to separate non-contiguous context lines in the output
-OPT		--field-context-separator	SEPARATOR				Set the field context separator
-OPT		--field-match-separator	SEPARATOR				Set the field match separator
+OPT		--context-separator	SEPARATOR		text		The string used to separate non-contiguous context lines in the output
+OPT		--field-context-separator	SEPARATOR		text		Set the field context separator
+OPT		--field-match-separator	SEPARATOR		text		Set the field match separator
 OPT		--heading					This flag prints the file path above clusters of matches from each file instead of…
 OPT		-h --help					This flag prints the help output for ripgrep
 OPT		--hostname-bin	COMMAND		command		This flag controls how ripgrep determines this system's hostname
@@ -74,7 +74,7 @@ OPT		-M --max-columns	NUM		number		When given, ripgrep will omit lines longer th
 OPT		--max-columns-preview					Prints a preview for lines exceeding the configured max column limit
 OPT		-0 --null					Whenever a file path is printed, follow it with a NUL byte
 OPT		-o --only-matching					Print only the matched (non-empty) parts of a matching line, with each such part on a…
-OPT		--path-separator	SEPARATOR				Set the path separator to use when printing file paths
+OPT		--path-separator	SEPARATOR		text		Set the path separator to use when printing file paths
 OPT		--passthru					Print both matching and non-matching lines
 OPT		-p --pretty					This is a convenience alias for --color=always --heading --line-number
 OPT		-q --quiet					Do not print anything to stdout

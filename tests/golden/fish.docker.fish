@@ -59,16 +59,16 @@ complete -c docker -n '__complete_me_subcommand docker_e982f1' -f -a 'unpause' -
 complete -c docker -n '__complete_me_subcommand docker_e982f1' -f -a 'update' -d 'Update configuration of one or more containers'
 complete -c docker -n '__complete_me_subcommand docker_e982f1' -f -a 'wait' -d 'Block until one or more containers stop, then print their exit codes'
 complete -c docker -n '__complete_me_at docker_e982f1' -f
-complete -c docker -n '__complete_me_at docker_e982f1' -l 'config' -d 'Location of client config files (default "/tmp/h/.docker")' -r -a '(__complete_me_hist_optvals docker --config)'
-complete -c docker -n '__complete_me_at docker_e982f1' -s 'c' -l 'context' -d 'Name of the context to use to connect to the daemon (overrides DOCKER_HOST env var and…' -r -a '(__complete_me_hist_optvals docker -c)'
+complete -c docker -n '__complete_me_at docker_e982f1' -l 'config' -d 'Location of client config files (default "/tmp/h/.docker") ‹string: file›' -rF
+complete -c docker -n '__complete_me_at docker_e982f1' -s 'c' -l 'context' -d 'Name of the context to use to connect to the daemon (overrides DOCKER_HOST env var and… ‹string›' -r -a '(__complete_me_hist_optvals docker -c)'
 complete -c docker -n '__complete_me_at docker_e982f1' -s 'D' -l 'debug' -d 'Enable debug mode'
-complete -c docker -n '__complete_me_at docker_e982f1' -s 'H' -l 'host' -d 'Daemon socket to connect to' -r -a '(__complete_me_hist_optvals docker -H)'
+complete -c docker -n '__complete_me_at docker_e982f1' -s 'H' -l 'host' -d 'Daemon socket to connect to ‹string: host›' -xa '(__fish_print_hostnames)'
 function __cm_v_docker_e982f1_1; printf '%s\t%s\n' 'debug' '' 'info' '' 'warn' '' 'error' '' 'fatal' ''; end
-complete -c docker -n '__complete_me_at docker_e982f1' -s 'l' -l 'log-level' -d 'Set the logging level ("debug", "info", "warn", "error", "fatal") (default "info")' -x -a '(__cm_v_docker_e982f1_1)'
+complete -c docker -n '__complete_me_at docker_e982f1' -s 'l' -l 'log-level' -d 'Set the logging level ("debug", "info", "warn", "error", "fatal") (default "info") ‹debug|info|warn|error|fatal›' -x -a '(__cm_v_docker_e982f1_1)'
 complete -c docker -n '__complete_me_at docker_e982f1' -l 'tls' -d 'Use TLS; implied by --tlsverify'
-complete -c docker -n '__complete_me_at docker_e982f1' -l 'tlscacert' -d 'Trust certs signed only by this CA (default "/tmp/h/.docker/ca.pem")' -r -a '(__complete_me_hist_optvals docker --tlscacert)'
-complete -c docker -n '__complete_me_at docker_e982f1' -l 'tlscert' -d 'Path to TLS certificate file (default "/tmp/h/.docker/cert.pem")' -r -a '(__complete_me_hist_optvals docker --tlscert)'
-complete -c docker -n '__complete_me_at docker_e982f1' -l 'tlskey' -d 'Path to TLS key file (default "/tmp/h/.docker/key.pem")' -r -a '(__complete_me_hist_optvals docker --tlskey)'
+complete -c docker -n '__complete_me_at docker_e982f1' -l 'tlscacert' -d 'Trust certs signed only by this CA (default "/tmp/h/.docker/ca.pem") ‹string›' -r -a '(__complete_me_hist_optvals docker --tlscacert)'
+complete -c docker -n '__complete_me_at docker_e982f1' -l 'tlscert' -d 'Path to TLS certificate file (default "/tmp/h/.docker/cert.pem") ‹string›' -r -a '(__complete_me_hist_optvals docker --tlscert)'
+complete -c docker -n '__complete_me_at docker_e982f1' -l 'tlskey' -d 'Path to TLS key file (default "/tmp/h/.docker/key.pem") ‹string›' -r -a '(__complete_me_hist_optvals docker --tlskey)'
 complete -c docker -n '__complete_me_at docker_e982f1' -l 'tlsverify' -d 'Use TLS and verify the remote'
 complete -c docker -n '__complete_me_at docker_e982f1' -s 'v' -l 'version' -d 'Print version information and quit'
 complete -c docker -n '__complete_me_at docker_e982f1 run' -k -a '(__complete_me_hist_args docker run)'

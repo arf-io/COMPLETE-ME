@@ -2,8 +2,10 @@
 pub mod util;
 pub mod model;
 pub mod parse;
+pub mod mdoc;
 pub mod scriptscan;
 pub mod probe;
+pub mod bulk;
 pub mod render;
 pub mod cli;
 pub mod rx;
@@ -13,6 +15,7 @@ pub mod aliases;
 pub mod snippets;
 pub mod bashfish;
 pub mod extras;
+pub mod cmdline;
 pub mod live;
 mod context;
 mod scope;
