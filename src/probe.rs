@@ -118,7 +118,13 @@ pub fn run_sandboxed(argv: &[String], secs: f64) -> Option<String> {
 }
 
 fn run(argv: &[String], secs: f64) -> String {
-    run_in(argv, secs, None)
+    let mut env = help_env();
+    if let Ok(tmp) = std::env::var("TMPDIR") {
+        if Path::new(&tmp).is_absolute() {
+            env.push(("TMPDIR".into(), tmp));
+        }
+    }
+    run_captured(argv, Duration::from_secs_f64(secs), Some(&env))
 }
 
 fn run_in(argv: &[String], secs: f64, sandbox: Option<&Sandbox>) -> String {

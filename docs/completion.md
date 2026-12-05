@@ -630,3 +630,9 @@ different kinds of information. Programs whose only documented argument is a fil
 get a file completion. Commands with no discoverable interface use ordinary shell completion. Runtime values such as account
 objects or service identifiers need a provider. Bulk generation records the outcome
 for each command in `~/.cache/complete-me/log/gen-all.tsv`.
+
+A manual can also give the whole interface in its synopsis. For example,
+`DevToolsSecurity -status` is a single option and `bspatch` takes three file
+paths. For shell scripts such as `apachectl`, COMPLETE-ME reads the command
+names from shell `case` arms, including scripts that save their arguments in
+a variable before dispatching.
