@@ -114,19 +114,22 @@ pub fn run_sandboxed(argv: &[String], secs: f64) -> Option<String> {
     let sandbox = sandbox()?;
     let mut full = sandbox.prefix().to_vec();
     full.extend(argv.iter().cloned());
-    Some(run_in(&full, secs, true))
+    Some(run_in(&full, secs, Some(&sandbox)))
 }
 
 fn run(argv: &[String], secs: f64) -> String {
-    run_in(argv, secs, false)
+    run_in(argv, secs, None)
 }
 
-fn run_in(argv: &[String], secs: f64, sandboxed: bool) -> String {
+fn run_in(argv: &[String], secs: f64, sandbox: Option<&Sandbox>) -> String {
     let mut env = help_env();
-    if sandboxed {
-        if let Some(tmp) = sandbox_tmp() {
-            env.push(("TMPDIR".into(), tmp.to_string_lossy().into_owned()));
-        }
+    let tmp = match sandbox {
+        Some(Sandbox::Bwrap(_)) => Some(PathBuf::from("/tmp")),
+        Some(Sandbox::Seatbelt(_)) => sandbox_tmp(),
+        None => None,
+    };
+    if let Some(tmp) = tmp {
+        env.push(("TMPDIR".into(), tmp.to_string_lossy().into_owned()));
     }
     run_captured(argv, Duration::from_secs_f64(secs), Some(&env))
 }
@@ -207,10 +210,9 @@ fn guarded(argv: &[String], secs: f64) -> String {
             return String::new();
         }
     }
-    let sandboxed = sandbox.is_some();
-    let mut full: Vec<String> = sandbox.map(|s| s.prefix().to_vec()).unwrap_or_default();
+    let mut full: Vec<String> = sandbox.as_ref().map(|s| s.prefix().to_vec()).unwrap_or_default();
     full.extend(argv.iter().cloned());
-    run_in(&full, secs, sandboxed)
+    run_in(&full, secs, sandbox.as_ref())
 }
 
 /// Top-level help that advertises `CMD help <subcommand>` (launchctl, security, tmutil…).

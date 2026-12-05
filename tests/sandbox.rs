@@ -91,11 +91,8 @@ fn sandboxed_programs_cannot_write_reach_the_network_or_signal() {
 #[test]
 fn help_probes_run_binaries_but_never_scripts_or_denied_names() {
     let d = tmp("guard");
-    // A binary runs (echo prints its argument).
-    // (A symlink: a copied macOS system binary is killed at launch.)
-    let echo = d.join("echoer");
-    std::os::unix::fs::symlink("/bin/echo", &echo).unwrap();
-    assert!(probe::help_text(&[echo.display().to_string()], 5.0).contains("--help"));
+    // The system executable is visible inside bubblewrap's private /tmp mount.
+    assert!(probe::help_text(&["/bin/echo".into()], 5.0).contains("--help"));
 
     // A script is read by scriptscan, never run, unless bubblewrap is there.
     let marker = d.join("ran");
@@ -143,12 +140,11 @@ fn help_sub_probing_reaches_subcommand_options() {
 #[test]
 fn gather_at_without_running_uses_only_static_sources() {
     let d = tmp("static");
-    let prog = d.join("envy");
-    std::os::unix::fs::symlink("/usr/bin/env", &prog).unwrap();
+    let prog = Path::new("/usr/bin/env");
     // Run (sandboxed or deny-list checked): the binary's usage gives options.
-    assert!(probe::gather_at("envy", &prog, false, true).is_some_and(|m| !m.options.is_empty()));
+    assert!(probe::gather_at("envy", prog, false, true).is_some_and(|m| !m.options.is_empty()));
     // Not run: no man page and not a script, so nothing.
-    assert!(probe::gather_at("envy", &prog, false, false).is_none());
+    assert!(probe::gather_at("envy", prog, false, false).is_none());
     // A script is read without running it.
     let script = d.join("tool");
     exe(&script, b"#!/bin/sh\nwhile getopts 'xy:' o; do :; done\n");

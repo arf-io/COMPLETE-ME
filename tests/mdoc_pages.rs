@@ -58,7 +58,7 @@ struct Fx {
 }
 
 impl Fx {
-    fn new(tag: &str, program: &str) -> Fx {
+    fn new(tag: &str, program: Option<&str>) -> Fx {
         let root = std::env::temp_dir().join(format!("cm-mdoc-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let man = root.join("share/man/man8");
@@ -71,6 +71,15 @@ impl Fx {
         assert!(Command::new("gzip").arg(root.join("share/man/man8/verbtool.8")).status().unwrap().success());
         std::fs::write(root.join("share/man/man8/verbalias.8"), ".so man8/verbtool.8\n").unwrap();
         // Symlinks: a copied macOS system binary is killed at launch.
+        let inert = root.join("inert");
+        let program = program.map(Path::new).unwrap_or_else(|| {
+            // GNU true prints its own manual for --help. As a shebang interpreter
+            // it receives the script path first and exits silently on both platforms.
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::write(&inert, "#!/usr/bin/true\n").unwrap();
+            std::fs::set_permissions(&inert, std::fs::Permissions::from_mode(0o755)).unwrap();
+            &inert
+        });
         symlink(program, root.join("bin/verbtool")).unwrap();
         symlink(program, root.join("bin/verbalias")).unwrap();
         Fx { root }
@@ -145,7 +154,7 @@ fn verbs_in_an_mdoc_page_get_their_own_options() {
     if !has_man() {
         return;
     }
-    let fx = Fx::new("plain", "/usr/bin/true");
+    let fx = Fx::new("plain", None);
     let model = fx.model("verbtool");
     check(&model);
     assert_eq!(model["sources"], serde_json::json!(["man"]));
@@ -165,7 +174,7 @@ fn help_output_does_not_flatten_what_the_page_separates() {
     if !has_man() || !Path::new("/usr/bin/tmutil").exists() || complete_me::probe::sandbox().is_none() {
         return;
     }
-    let fx = Fx::new("help", "/usr/bin/tmutil");
+    let fx = Fx::new("help", Some("/usr/bin/tmutil"));
     let model = fx.model("verbtool");
     check(&model);
     let sources = model["sources"].as_array().unwrap();
@@ -179,7 +188,7 @@ fn subcommands_known_from_help_are_still_probed() {
     if !has_man() || !Path::new("/usr/bin/security").exists() || complete_me::probe::sandbox().is_none() {
         return;
     }
-    let fx = Fx::new("probe", "/usr/bin/security");
+    let fx = Fx::new("probe", Some("/usr/bin/security"));
     let model = fx.model("verbtool");
     let lk = flags(sub(&model, "list-keychains"));
     assert!(lk.contains(&"-d".to_string()) && lk.contains(&"-s".to_string()), "{lk:?}");

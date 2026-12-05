@@ -2226,3 +2226,25 @@ fn generated_file_options_complete_link_names_and_linked_directories() {
         }
     }
 }
+
+#[cfg(target_os = "macos")]
+#[test]
+fn apple_command_completions_reach_each_shell() {
+    let e = Env::new("apple-tools");
+    let out = e.cmd("complete-me").args(["gen", "--quick", "--force", "eslogger", "security"]).output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    for (line, expected) in [
+        ("eslogger ex", "exec"),
+        ("eslogger --format j", "json"),
+        ("security list-keychains -d sys", "system"),
+    ] {
+        for shell in ["fish", "bash", "zsh"].into_iter().filter(|s| have(s)) {
+            let values = match shell {
+                "fish" => e.fish(line),
+                "bash" => e.bash(line, &[], None, false),
+                _ => e.zsh(line, None).into_iter().map(|(_, v)| v).collect(),
+            };
+            assert!(values.iter().any(|v| v == expected), "{shell}: {line}: {values:?}");
+        }
+    }
+}
