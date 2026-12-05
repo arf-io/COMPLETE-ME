@@ -228,15 +228,15 @@ pub fn scan_shell(src: &str, name: &str) -> Command {
         for (_, start) in dispatch.iter().filter(|d| d.0 == top) {
             for (pattern, comment) in case_arms(src, *start, top) {
                 for alt in pattern.split('|').map(|p| p.trim().trim_matches(|c| c == '\'' || c == '"')) {
-                    if alt.starts_with('-') {
+                    if let Some(flag) = alt.strip_prefix('-') {
                         if is_match(re!(r"^(?:--?[\w-]+)$"), alt) && cmd.option(alt).is_none() {
                             let mut o = Opt::default();
-                            if let Some(l) = alt.strip_prefix("--") {
+                            if let Some(l) = flag.strip_prefix('-') {
                                 o.longs.push(l.into());
-                            } else if alt.len() == 2 {
-                                o.shorts.push(alt[1..].into());
+                            } else if flag.len() == 1 {
+                                o.shorts.push(flag.into());
                             } else {
-                                o.olds.push(alt[1..].into());
+                                o.olds.push(flag.into());
                             }
                             cmd.options.push(o);
                         }
