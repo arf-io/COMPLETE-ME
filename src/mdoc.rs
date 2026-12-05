@@ -260,12 +260,15 @@ fn lex(src: &str) -> Vec<Line> {
 struct Word {
     mac: String,
     text: String,
-    optional: bool,
+    // Index of the first word in the enclosing optional group; None outside brackets.
+    group: Option<usize>,
+    nested_optional: bool,
 }
 
 fn head_words(args: &[String], into: &mut Vec<Word>, in_oo: &mut bool) {
     let mut mac = String::new();
-    let mut in_op = false;
+    let mut group = if *in_oo { into.last().and_then(|w| w.group) } else { None };
+    let mut nested_optional = false;
     // `Fl` with no word of its own prints a lone dash, unless a font macro carries the word
     // (`Fl Sy a`).
     let mut fl_empty = false;
@@ -278,14 +281,18 @@ fn head_words(args: &[String], into: &mut Vec<Word>, in_oo: &mut bool) {
                     continue;
                 }
                 "Op" => {
-                    in_op = true;
+                    nested_optional = group.is_some();
+                    group.get_or_insert(into.len());
                     continue;
                 }
                 "Oo" => {
+                    group.get_or_insert(into.len());
                     *in_oo = true;
                     continue;
                 }
                 "Oc" => {
+                    group = None;
+                    nested_optional = false;
                     *in_oo = false;
                     continue;
                 }
@@ -295,7 +302,7 @@ fn head_words(args: &[String], into: &mut Vec<Word>, in_oo: &mut bool) {
                 _ => {}
             }
             if fl_empty {
-                into.push(Word { mac: "Fl".into(), text: String::new(), optional: in_op || *in_oo });
+                into.push(Word { mac: "Fl".into(), text: String::new(), group, nested_optional });
             }
             fl_empty = a == "Fl";
             mac = a.clone();
@@ -309,10 +316,10 @@ fn head_words(args: &[String], into: &mut Vec<Word>, in_oo: &mut bool) {
                 continue;
             }
         }
-        into.push(Word { mac: m, text: a.clone(), optional: in_op || *in_oo });
+        into.push(Word { mac: m, text: a.clone(), group, nested_optional });
     }
     if fl_empty {
-        into.push(Word { mac: "Fl".into(), text: String::new(), optional: in_op || *in_oo });
+        into.push(Word { mac: "Fl".into(), text: String::new(), group, nested_optional });
     }
 }
 
@@ -425,7 +432,7 @@ fn verb_name(w: &str) -> bool {
 
 fn starts_verb(head: &[Word]) -> bool {
     head.first().is_some_and(|w| {
-        matches!(w.mac.as_str(), "Sy" | "Cm" | "Nm" | "Ar" | "Li" | "Ic" | "") && !w.optional && verb_name(&w.text)
+        matches!(w.mac.as_str(), "Sy" | "Cm" | "Nm" | "Ar" | "Li" | "Ic" | "") && w.group.is_none() && verb_name(&w.text)
     })
 }
 
@@ -701,7 +708,7 @@ fn build_opt(words: &[Word]) -> Opt {
                 let arg = piece.trim_start_matches('[').trim_end_matches(']');
                 if !arg.is_empty() {
                     opt.arg = Some(arg.to_string());
-                    opt.arg_optional = w.optional || bracketed;
+                    opt.arg_optional = bracketed || w.nested_optional || (w.group.is_some() && w.group != words[0].group);
                 }
             }
             after_bar = false;
@@ -772,7 +779,7 @@ fn head_flags(words: &[Word], verb_known: &HashSet<String>, page_known: &HashSet
             j += 2;
         }
         let aliased = j > i + 1;
-        if j < words.len() && !is_flag(&words[j]) && words[j].text != "|" && words[j].optional == w.optional && w.optional {
+        if j < words.len() && !is_flag(&words[j]) && words[j].text != "|" && words[j].group == w.group && w.group.is_some() {
             j += 1;
         }
         let text = w.text.trim_start_matches('-');
@@ -1373,7 +1380,7 @@ Temperature.
         assert_eq!(expand_flag("-[no]verify"), vec!["-verify", "-noverify"]);
         assert_eq!(expand_flag("--x,"), vec!["--x"]);
         assert!(expand_flag("-a b").is_empty());
-        let w = |m: &str, t: &str| Word { mac: m.into(), text: t.into(), optional: false };
+        let w = |m: &str, t: &str| Word { mac: m.into(), text: t.into(), group: None, nested_optional: false };
         let o = build_opt(&[w("Fl", "x/--xml"), w("Fl", "d/--debug"), w("Ar", "level")]);
         assert_eq!((o.flags(), o.arg.as_deref()), (vec!["-x".into(), "-d".into(), "--xml".into(), "--debug".into()], Some("level")));
         let o = build_opt(&[w("Fl", "o"), w("Ar", "on|off")]);
@@ -1402,7 +1409,7 @@ Temperature.
         assert_eq!(split(&[w("Fl", "xy")], &none, &none), vec![vec!["-x"], vec!["-y"]]);
         // `Op Fl d | -destination Ar id`: two spellings and an argument in the same brackets;
         // the verb's own placeholder after the brackets is not the flag's.
-        let o = |m: &str, t: &str| Word { mac: m.into(), text: t.into(), optional: true };
+        let o = |m: &str, t: &str| Word { mac: m.into(), text: t.into(), group: Some(0), nested_optional: false };
         let f = head_flags(&[o("Fl", "d"), o("Fl", "|"), o("Fl", "-destination"), o("Ar", "id"), w("Ar", "item")], &none, &none);
         assert_eq!((f[0].flags(), f[0].arg.as_deref()), (vec!["-d".to_string(), "--destination".to_string()], Some("id")));
         let f = head_flags(&[o("Fl", "X"), w("Ar", "item")], &none, &none);

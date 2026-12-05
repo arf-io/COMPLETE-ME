@@ -215,6 +215,9 @@ Choose a domain.
 .It
 .Nm show-item
 .Op Fl h Ar level
+.Op Fl Z
+.Op Ar keychain
+.Op Fl p Ar password
 .Bl -item
 .It
 .Bl -tag
@@ -231,7 +234,10 @@ Choose detail level.
     assert_eq!(m.option("-h").unwrap().arg, None);
     assert_eq!(m.subcommands["list-items"].option("-d").unwrap().values.len(), 2);
     assert_eq!(m.subcommands["show-item"].option("-h").unwrap().arg.as_deref(), Some("level"));
-    assert!(m.subcommands["show-item"].option("-d").is_none());
+    let show = &m.subcommands["show-item"];
+    assert!(show.option("-d").is_none());
+    assert!(show.option("-Z").unwrap().arg.is_none());
+    assert!(!show.option("-p").unwrap().arg_optional);
 }
 
 #[cfg(target_os = "macos")]
@@ -247,6 +253,9 @@ fn installed_apple_commands_expose_scoped_options_and_events() {
     let logger = complete_me::probe::gather("eslogger", true).unwrap();
     assert!(logger.option("--list-events").is_some());
     assert!(logger.option("--format").unwrap().arg.is_some());
+    if let Some(select) = logger.option("--select") {
+        assert_eq!(select.kind, "file");
+    }
     let events = complete_me::live::candidates(&["/usr/bin/eslogger".into()], "ex");
     assert!(events.iter().any(|(v, _)| v == "exec"), "{events:?}");
 }

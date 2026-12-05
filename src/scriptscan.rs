@@ -37,6 +37,9 @@ fn expanded_width(s: &str) -> usize {
 /// takes minutes on large generated scripts (libtool, tkcon).
 fn heredocs(src: &str) -> Vec<(usize, &str)> {
     const MAX_LINES: usize = 5000;
+    // Arithmetic shifts such as 1<<2 cannot open a heredoc without a matching
+    // terminator. Avoid searching thousands of subsequent lines for each shift.
+    let terminators: std::collections::HashSet<_> = src.lines().map(str::trim).collect();
     let bytes = src.as_bytes();
     let mut out = vec![];
     let mut pos = 0;
@@ -59,6 +62,10 @@ fn heredocs(src: &str) -> Vec<(usize, &str)> {
             continue;
         }
         let tag = &src[i..i + tag_len];
+        if !terminators.contains(tag) {
+            pos = start + 2;
+            continue;
+        }
         let body_start = i + nl + 1;
         let mut line_start = body_start;
         let mut end = None;

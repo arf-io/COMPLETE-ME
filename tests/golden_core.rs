@@ -79,3 +79,11 @@ fn hostile_names_never_reach_the_shell() {
     assert!(render::fish(&c).unwrap().contains("'it\\'s $(rm -rf ~) `boom` \\\\ done'"));
     assert!(render::fish(&complete_me::model::Command::new("../../x")).is_err());
 }
+
+#[test]
+fn swift_argument_parser_value_lists_and_path_prefixes() {
+    let c = parse::parse_help("OPTIONS:\n  --format <format>  Output format (values: json; default: json)\n  --mode <mode>  Mode (values: brief, verbose)\n  --select <select>  Match a program path prefix.\n", "example", "help");
+    assert_eq!(c.option("--format").unwrap().values, [("json".into(), String::new())]);
+    assert_eq!(c.option("--mode").unwrap().values.len(), 2);
+    assert_eq!(c.option("--select").unwrap().kind, "file");
+}

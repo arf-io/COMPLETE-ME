@@ -678,10 +678,6 @@ for __cm_c in eslogger log tmux docker-compose gh just task zerotier-cli git pct
     complete -c $__cm_c -k -a '(__complete_me_live)'
 end
 set -e __cm_c
-if test (uname -s) = Darwin; and test -x /usr/bin/eslogger
-    complete -c eslogger -l format -x -a json
-    complete -c eslogger -l select -rF
-end
 complete -c vzdump -c qmrestore -l storage -x -a '(__complete_me_live --fish-option=--storage)'
 complete -c pct -l storage -n '__fish_seen_subcommand_from restore' -x -a '(__complete_me_live --fish-option=--storage)'
 if not type -q proxmox

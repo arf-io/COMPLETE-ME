@@ -183,6 +183,10 @@ pub fn extract_values(opt: &Opt, full: &str) -> Vec<(String, String)> {
             return pairs_empty(vals);
         }
     }
+    // Swift ArgumentParser spells even a single accepted value out in parentheses.
+    if let Some(m) = find(re!(r"\(values:\s*([\w.+@-]+(?:,\s*[\w.+@-]+)*)\s*[;)]"), full) {
+        return pairs_empty(group(&m, 1).split(',').map(|v| v.trim().to_string()).collect());
+    }
     let phrase = re!(
         r"(?is)(?:possible values(?: for this \w+)?(?: are)?|valid (?:values|arguments|options)(?: are)?|accepted values(?: are)?|one of|must be(?: one of)?|may be(?: one of)?|can be(?: one of)?|choices(?: are)?|either|supported values(?: are)?)\s*:?\s*(?P<tail>.{0,300})"
     );
@@ -273,6 +277,9 @@ pub fn infer_kind(opt: &Opt) -> String {
         if is_match(r, &a) {
             return k.into();
         }
+    }
+    if is_match(re!(r"(?i)\b(?:file|program) path prefix\b"), &opt.desc) {
+        return "file".into();
     }
     String::new()
 }
