@@ -45,7 +45,10 @@ function __complete_me_load_scp_completions -a adapter
     set -q source[1]; or set source (status get-file completions/scp.fish 2>/dev/null | string collect)
     set -q source[1]; or return
     # The listing step is the `if $__fish_scp_sftp ... end` block inside the remote-path completion.
-    set -l patched (string replace -r -- '(?s)\n( *)if \$__fish_scp_sftp\n.*?\n\1end\n' '\n$1__complete_me_scp_remote_ls\n' "$source")
+    # The match may not cross a function definition, and the patch is kept only if every function
+    # of the original is still defined in it; otherwise the file is loaded as it is.
+    set -l patched (string replace -r -- '(?s)\n( *)if \$__fish_scp_sftp\n(?:(?!\n *function ).)*?\n\1end\n' '\n$1__complete_me_scp_remote_ls\n' "$source" | string collect)
+    and test "$(string match -ar -- '(?m)^ *function \S+' "$source" | string join ' ')" = "$(string match -ar -- '(?m)^ *function \S+' "$patched" | string join ' ')"
     and set source $patched
     printf '%s\n' $source | source
 end

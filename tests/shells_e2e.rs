@@ -148,6 +148,32 @@ fn fish_scp_keeps_its_own_completions() {
     let out = e.cmd("fish").args(["--no-config", "-c", &script]).output().unwrap();
     assert_eq!(String::from_utf8_lossy(&out.stderr), "");
     assert_eq!(String::from_utf8_lossy(&out.stdout), "patched\nnative\n");
+
+    // A user's own scp.fish wins over fish's, and may hold the listing block inside a function
+    // of its own. The patch must not reach past it and delete the next function.
+    let builtin = e.cmd("fish").args(["--no-config", "-c", "status get-file completions/scp.fish"]).output().unwrap();
+    let builtin = String::from_utf8_lossy(&builtin.stdout).to_string();
+    let (Some(start), Some(helper_at)) = (builtin.find("        if $__fish_scp_sftp\n"), builtin.find("function __fish_no_scp_remote_specified")) else {
+        eprintln!("fish's scp.fish has another shape; decoy check skipped");
+        return;
+    };
+    let end = start + builtin[start..].find("\n    )\n'").expect("end of the remote-path completion");
+    let mut decoy = format!("{}        __decoy_ls{}", &builtin[..start], &builtin[end..]);
+    let helper_at = decoy.find("function __fish_no_scp_remote_specified").unwrap_or(helper_at);
+    decoy.insert_str(helper_at, "function __decoy_ls\n    if $__fish_scp_sftp\n        true\n    end | cat\nend\n\n");
+    let own = e.tmp.join("config/fish/completions");
+    std::fs::create_dir_all(&own).unwrap();
+    std::fs::write(own.join("scp.fish"), decoy).unwrap();
+    let script = format!(
+        "set -g fish_complete_path {} $fish_complete_path; source {}; complete -C 'scp x' >/dev/null; \
+         functions -q __fish_no_scp_remote_specified; and echo kept; functions -q __decoy_ls; and echo yours",
+        own.display(),
+        rt.display()
+    );
+    let out = e.cmd("fish").args(["--no-config", "-c", &script]).output().unwrap();
+    assert_eq!(String::from_utf8_lossy(&out.stderr), "");
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "kept\nyours\n");
+    std::fs::remove_file(own.join("scp.fish")).unwrap();
 }
 
 // Opt-in: COMPLETE_ME_TEST_SSH_TARGET=user@host, a host that accepts `ssh -o BatchMode=yes` from here.
