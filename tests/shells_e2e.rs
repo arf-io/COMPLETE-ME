@@ -128,6 +128,85 @@ fn fish_end_to_end() {
     }
 }
 
+// The scp adapter loads fish's own scp completions and replaces only the remote listing step.
+#[test]
+fn fish_scp_keeps_its_own_completions() {
+    if !have("fish") {
+        eprintln!("fish not installed; skipping");
+        return;
+    }
+    let e = Env::new("fish-scp");
+    std::fs::write(e.tmp.join("cm-local-file.txt"), "x").unwrap();
+    assert!(e.fish("scp -").contains(&"-P".to_string()), "fish's scp options");
+    assert!(e.fish("scp cm-local-f").contains(&"cm-local-file.txt".to_string()), "local paths");
+    let rt = Path::new(env!("CARGO_MANIFEST_DIR")).join("shell/fish/complete_me.fish");
+    let script = format!(
+        "source {}; complete -C 'scp -' >/dev/null; complete -c scp | string match -q '*__complete_me_scp_remote_ls*'; and echo patched; \
+         functions -q __scp_remote_target; and echo native",
+        rt.display()
+    );
+    let out = e.cmd("fish").args(["--no-config", "-c", &script]).output().unwrap();
+    assert_eq!(String::from_utf8_lossy(&out.stderr), "");
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "patched\nnative\n");
+
+    // A user's own scp.fish wins over fish's, and may hold the listing block inside a function
+    // of its own. The patch must not reach past it and delete the next function.
+    let builtin = e.cmd("fish").args(["--no-config", "-c", "status get-file completions/scp.fish"]).output().unwrap();
+    let builtin = String::from_utf8_lossy(&builtin.stdout).to_string();
+    let (Some(start), Some(helper_at)) = (builtin.find("        if $__fish_scp_sftp\n"), builtin.find("function __fish_no_scp_remote_specified")) else {
+        eprintln!("fish's scp.fish has another shape; decoy check skipped");
+        return;
+    };
+    let end = start + builtin[start..].find("\n    )\n'").expect("end of the remote-path completion");
+    let mut decoy = format!("{}        __decoy_ls{}", &builtin[..start], &builtin[end..]);
+    let helper_at = decoy.find("function __fish_no_scp_remote_specified").unwrap_or(helper_at);
+    decoy.insert_str(helper_at, "function __decoy_ls\n    if $__fish_scp_sftp\n        true\n    end | cat\nend\n\n");
+    let own = e.tmp.join("config/fish/completions");
+    std::fs::create_dir_all(&own).unwrap();
+    std::fs::write(own.join("scp.fish"), decoy).unwrap();
+    let script = format!(
+        "set -g fish_complete_path {} $fish_complete_path; source {}; complete -C 'scp x' >/dev/null; \
+         functions -q __fish_no_scp_remote_specified; and echo kept; functions -q __decoy_ls; and echo yours",
+        own.display(),
+        rt.display()
+    );
+    let out = e.cmd("fish").args(["--no-config", "-c", &script]).output().unwrap();
+    assert_eq!(String::from_utf8_lossy(&out.stderr), "");
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "kept\nyours\n");
+    std::fs::remove_file(own.join("scp.fish")).unwrap();
+}
+
+// Opt-in: COMPLETE_ME_TEST_SSH_TARGET=user@host, a host that accepts `ssh -o BatchMode=yes` from here.
+// `scp host:~/` must offer the same entries as `scp host:` (the remote home), with ~/ kept in front.
+#[test]
+fn fish_scp_completes_remote_home_paths() {
+    let Ok(target) = std::env::var("COMPLETE_ME_TEST_SSH_TARGET") else {
+        eprintln!("COMPLETE_ME_TEST_SSH_TARGET not set; skipping");
+        return;
+    };
+    if !have("fish") {
+        eprintln!("fish not installed; skipping");
+        return;
+    }
+    let e = Env::new("fish-scp-remote");
+    let names = |line: &str, prefix: &str| -> Vec<String> {
+        let mut got: Vec<String> = e
+            .fish(line)
+            .into_iter()
+            .map(|c| c.strip_prefix(prefix).unwrap_or_else(|| panic!("{c:?} lacks {prefix:?}")).to_string())
+            .collect();
+        got.sort();
+        got
+    };
+    let home = names(&format!("scp {target}:"), &format!("{target}:"));
+    assert!(!home.is_empty(), "no listing of {target}:");
+    assert_eq!(names(&format!("scp {target}:~/"), &format!("{target}:~/")), home);
+    assert_eq!(names(&format!("scp {target}:~"), &format!("{target}:~/")), home);
+    let dir = home.iter().find(|n| n.ends_with('/')).expect("a directory in the remote home");
+    let inside = names(&format!("scp {target}:~/{dir}"), &format!("{target}:~/{dir}"));
+    assert_eq!(inside, names(&format!("scp {target}:{dir}"), &format!("{target}:{dir}")));
+}
+
 #[test]
 fn bash_end_to_end() {
     if !have("bash") {
