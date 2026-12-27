@@ -320,3 +320,65 @@ fn commands_with_a_provider_keep_it() {
         assert!(tab("complete-me cloud la").iter().any(|w| w.trim() == "lambda"), "{shell}: {:?}", tab("complete-me cloud la"));
     }
 }
+
+/// `complete-me alias` promises an alias that keeps its completions. zsh took the alias for the tool.
+#[test]
+fn an_alias_completes_like_what_it_stands_for() {
+    for shell in shells().filter(|shell| *shell != "fish") {   // fish has it from --wraps, see the shortcuts below
+        let home = Home::new(&format!("alias-{shell}"));
+        let make = |name: &str, body: &[&str]| assert!(home.me(&[&["alias", "--shell", shell, name], body].concat()).status.success());
+        make("kb", &["keybox"]);
+        make("open-kb", &["keybox", "-A", "-k", "me"]);
+        make("skb", &["sudo", "keybox"]);
+        make("kbb", &["kb"]);
+        let tab = |line: &str| home.tab(shell, line, &|_| {});
+        for (short, long) in [("kb ", "keybox "), ("kb -W -", "keybox -W -"), ("open-kb --shape ", "keybox -A -k me --shape "),
+            ("skb -W -", "sudo keybox -W -"), ("kbb -W -", "keybox -W -"), ("true; kb -W -", "true; keybox -W -")] {
+            // bash_capture.bash takes the first word for the command.
+            if shell == "bash" && short.starts_with("true") { continue; }
+            let expected = tab(long);
+            assert!(!expected.is_empty(), "{shell}: {long:?}");
+            assert_eq!(tab(short), expected, "{shell}: {short:?}");
+        }
+        assert!(home.calls().iter().all(|call| !call.starts_with("keybox -")), "{shell}: {:?}", home.calls());
+    }
+}
+
+/// An alias may have the name of what it stands for. Bash called itself without an end.
+#[test]
+fn an_alias_named_like_its_command_ends() {
+    for shell in shells().filter(|shell| *shell != "fish") {
+        let home = Home::new(&format!("self-{shell}"));
+        assert!(home.me(&["alias", "--shell", shell, "keybox", "keybox", "-A"]).status.success());
+        assert_eq!(home.tab(shell, "keybox -k me --shape ", &|c| { c.env("FUNCNEST", "60"); }), ["round", "square"], "{shell}");
+    }
+}
+
+/// zsh users have aliases of their own, and files that an older complete-me wrote.
+#[test]
+fn zsh_knows_plain_aliases_and_those_of_an_older_file() {
+    if !shells().any(|shell| shell == "zsh") { return; }
+    let home = Home::new("older");
+    std::fs::write(home.tmp.join("config/complete-me/aliases.zsh"), "# Created by complete-me: aliases and functions. Sourced from your rc file.\n\
+        open-kb() { keybox -A -k me \"$@\"; }  # cm:open-kb\ncompdef open-kb=keybox 2>/dev/null  # cm:open-kb\n\
+        alias plain='keybox -A' two='plain -k me' piped='true | keybox'\n").unwrap();
+    let tab = |line: &str| home.tab("zsh", line, &|_| {});
+    assert_eq!(tab("open-kb --shape "), ["round", "square"]);
+    assert_eq!(tab("two --shape "), ["round", "square"]);
+    // More than one command: nothing is made up for it, and nothing hangs.
+    assert!(!tab("piped -W ").contains(&"-v".to_string()));
+}
+
+#[test]
+fn the_shortcuts_complete_like_the_long_form() {
+    for shell in shells() {
+        let home = Home::new(&format!("short-{shell}"));
+        let tab = |line: &str| home.tab(shell, line, &|_| {});
+        for (short, long) in [("cm-gen --all", "complete-me gen --all"), ("cm-doctor --shell z", "complete-me doctor --shell z"),
+            ("cm-env u", "complete-me env u"), ("path-why keyb", "complete-me path why keyb")] {
+            let expected = tab(long);
+            assert!(!expected.is_empty(), "{shell}: {long:?}");
+            assert_eq!(tab(short), expected, "{shell}: {short:?}");
+        }
+    }
+}

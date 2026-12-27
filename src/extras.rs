@@ -25,6 +25,24 @@ pub struct Line {
 /// Split the text left of the cursor into the current command's words. Lenient: an unterminated
 /// quote is the word being typed; `|`, `;`, `&&`, `||`, `&`, `(` start a new command.
 pub fn split_line(s: &str) -> Line {
+    split_line_with(s, &[])
+}
+
+/// Put what an alias stands for in its place: ALIASES are NAME=WORDS, as the shell has them. Each is used
+/// once, for `ls` may stand for `ls -l`. One that is more than a simple command stays as it is.
+fn expand_aliases(words: &mut Vec<String>, aliases: &[String]) {
+    let mut left: Vec<_> = aliases.iter().filter_map(|alias| alias.split_once('=')).collect();
+    let at = words.iter().take_while(|word| crate::cmdline::assignment(word)).count();
+    while let Some(i) = words.get(at).and_then(|word| left.iter().position(|(name, _)| name == word)) {
+        let (_, body) = left.swap_remove(i);
+        if body.contains(['|', ';', '&', '(', '<', '>', '`', '$', '\n']) {
+            return;
+        }
+        words.splice(at..=at, crate::util::shell_words(body));
+    }
+}
+
+fn split_line_with(s: &str, aliases: &[String]) -> Line {
     let mut words: Vec<String> = vec![];
     let (mut cur, mut raw) = (String::new(), String::new());
     let mut have = false;
@@ -88,6 +106,7 @@ pub fn split_line(s: &str) -> Line {
             }
         }
     }
+    expand_aliases(&mut words, aliases);
     let (words, scope) = crate::scope::normalize(words);
     Line { words, raw, cur, scope }
 }
@@ -728,7 +747,7 @@ pub(crate) fn bash_edit(args: &[String]) -> i32 {
 
 pub fn run(args: &[String]) -> i32 {
     use std::io::Read;
-    let a = Args::parse(args, &["--shell", "--breaks", "--right"]);
+    let a = Args::parse(args, &["--shell", "--breaks", "--right", "--alias"]);
     let mut input = std::io::stdin().lock();
     let (text, right) = if a.has("--editor-input") {
         let Some(fields) = crate::util::editor_input(&mut input) else { return 2 };
@@ -744,7 +763,7 @@ pub fn run(args: &[String]) -> i32 {
     } else {
         vec![]
     };
-    let line = split_line(&text);
+    let line = split_line_with(&text, &a.values("--alias"));
     let token = crate::cursor::token(&line.raw, &right, false);
     let suffix = right.get(token.right_len..).unwrap_or_default();
     let out = compute_with_right(&line, suffix, &history, !a.has("--no-clipboard"));
@@ -796,6 +815,20 @@ mod tests {
         let l = split_line("git clone ");
         assert_eq!(l.words, w(&["git", "clone"]));
         assert_eq!(l.cur, "");
+    }
+
+    #[test]
+    fn an_alias_is_what_it_stands_for() {
+        let words = |line: &str, aliases: &[&str]| split_line_with(line, &w(aliases)).words;
+        assert_eq!(words("x | A=1 k get ", &["k=kubectl -n 'my space'"]), w(&["kubectl", "-n", "my space", "get"]));
+        assert_eq!(words("kk ", &["k=kubectl", "kk=k get"]), w(&["kubectl", "get"]));
+        assert_eq!(words("ls ", &["ls=ls -l"]), w(&["ls", "-l"]));
+        assert_eq!(words("a ", &["a=b", "b=a"]), w(&["a"]));
+        assert_eq!(words("sk ", &["sk=sudo k9"]), w(&["k9"]));
+        // Only the command is an alias, and only a simple command takes its place.
+        assert_eq!(words("echo k ", &["k=kubectl"]), w(&["echo", "k"]));
+        assert_eq!(words("p ", &["p=ls | wc"]), w(&["p"]));
+        assert_eq!(words("k", &["k=kubectl"]), w(&[]));
     }
 
     #[test]

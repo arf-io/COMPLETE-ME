@@ -93,6 +93,7 @@ _cm_wrapper() {
 # clipboard, history) and returns 1 so the normal completion still runs, unless the slot is one
 # only complete-me understands (a regex pattern, ssh -o values, find values), where it returns 0.
 typeset -g _cm_next_paths= _cm_next_attached=
+typeset -gA _cm_alias_words
 
 # For a tool with forms the extras hold the whole answer, except files and folders: those are
 # zsh's own to list, in the slot that _complete_me_extras found.
@@ -127,6 +128,16 @@ _complete_me_extras() {
             break
         done
     fi
+    # The line has the alias, and complete-me knows only the tool: say what each stands for.
+    local -A seen
+    local -a todo=(${(z)left})
+    while (( $#todo )); do
+        word=$todo[1]; shift todo
+        [[ -z ${seen[$word]-} && -n ${_cm_alias_words[$word]:-${aliases[$word]-}} ]] || continue
+        seen[$word]=1
+        flags+=(--alias "$word=${_cm_alias_words[$word]:-$aliases[$word]}")
+        todo+=(${(z)${_cm_alias_words[$word]:-$aliases[$word]}})
+    done
     if [[ ${COMPLETE_ME_NO_HISTORY:-0} == 0 ]]; then
         out=$({ printf '%s\0%s\0' "$left" "$right"; fc -lnr -500 2>/dev/null; } | command complete-me extras $flags --history 2>/dev/null)
     else
@@ -518,7 +529,35 @@ fi
 
 # Aliases made with `complete-me alias … --shell zsh` complete like the command they wrap.
 typeset -g _cm_aliases="${XDG_CONFIG_HOME:-$HOME/.config}/complete-me/aliases.zsh"
-[[ -r $_cm_aliases ]] && source $_cm_aliases
+_complete_me_alias_register() {
+    local name=$1
+    shift
+    # `ls` for `ls -l` completes as ls does.
+    [[ $1 != $name ]] || return 0
+    _cm_alias_words[$name]="${(j: :)${(@q)@}}"
+    compdef _complete_me_alias_complete $name
+}
+_complete_me_alias_complete() {
+    local -a stands=("${(@Q)${(z)_cm_alias_words[$words[1]]}}")
+    (( $#stands )) || return 1
+    words=("${(@)stands}" "${(@)words[2,-1]}")
+    (( CURRENT += $#stands - 1 ))
+    _normal
+}
+if [[ -r $_cm_aliases ]]; then
+    source $_cm_aliases
+    # Up to 3.2 the file named only the first word: `gsw() { git switch "$@"; }` and `compdef gsw=git`,
+    # which zsh refuses for a tool that it has no completion for.
+    () {
+        emulate -L zsh -o extendedglob
+        local line text=$(<$_cm_aliases)
+        for line in "${(@f)text}"; do
+            [[ $line == (#b)([A-Za-z0-9_.+-]##)'() { '(*)' "$@"; }  # cm:'* ]] || continue
+            [[ -z ${_cm_alias_words[$match[1]]-} && $text == *"compdef $match[1]="* ]] || continue
+            _complete_me_alias_register $match[1] "${(@Q)${(z)match[2]}}"
+        done
+    }
+fi
 
 # ---------------------------------------------------------------- the fish feel: suggestions + colours
 

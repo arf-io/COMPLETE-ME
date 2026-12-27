@@ -18,7 +18,12 @@ jobs:
           persist-credentials: false
       - name: Install shell test tools
         run: |
-          sudo add-apt-repository --yes ppa:fish-shell/release-4
+          # Launchpad answers with a server error now and then, and no test has run by then.
+          for wait in 15 45 0; do
+            if sudo add-apt-repository --yes ppa:fish-shell/release-4; then break; fi
+            if [ "$wait" = 0 ]; then exit 1; fi
+            sleep "$wait"
+          done
           sudo apt-get update
           sudo apt-get install -y fish zsh tmux bash-completion python3 man-db openssh-client
       - name: Install the coverage toolchain

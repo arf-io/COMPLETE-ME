@@ -135,12 +135,7 @@ pub fn write_sh(shell: &str, name: &str, body: &str, is_alias: bool) -> PathBuf 
     lines.retain(|l| !l.ends_with(&tag));
     lines.push(format!("{name}() {{ {sbody}; }}  {tag}"));
     if !wraps.is_empty() {
-        if shell == "bash" {
-            lines.push(format!("_complete_me_alias_register {name} {wraps}  {tag}"));
-        } else {
-            let first = shell_words(&wraps).into_iter().next().unwrap_or_default();
-            lines.push(format!("compdef {name}={first} 2>/dev/null  {tag}"));
-        }
+        lines.push(format!("_complete_me_alias_register {name} {wraps}  {tag}"));
     }
     let text: Vec<String> = lines.into_iter().filter(|l| !l.is_empty()).collect();
     let _ = std::fs::write(&path, text.join("\n") + "\n");

@@ -658,6 +658,8 @@ declare -gA _cm_alias_words 2>/dev/null || declare -A _cm_alias_words
 _complete_me_alias_register() {
     local name=$1
     shift
+    # `ls` for `ls -l` completes as ls does. Handed on, it would come back here without an end.
+    [[ $1 != "$name" ]] || return 0
     _cm_alias_words[$name]="$*"
     complete -F _complete_me_alias_complete "$name"
 }
@@ -682,6 +684,13 @@ _complete_me_alias_complete() {
     COMP_LINE="$expansion${COMP_LINE#"$name"}"
     "$fn" "$cmd" "${COMP_WORDS[COMP_CWORD]}" "${COMP_WORDS[COMP_CWORD-1]}"
 }
+
+# The shortcuts from above, where they are ours.
+for _cm_sub in alias bash2fish bytes doctor env explain find forget func gen list live path regex show snippets ssh-options; do
+    [[ ${BASH_ALIASES[cm-$_cm_sub]-} != "complete-me $_cm_sub" ]] || _complete_me_alias_register "cm-$_cm_sub" complete-me "$_cm_sub"
+done
+unset _cm_sub
+[[ ${BASH_ALIASES[path-why]-} != 'complete-me path why' ]] || _complete_me_alias_register path-why complete-me path why
 
 _cm_aliases="${XDG_CONFIG_HOME:-$HOME/.config}/complete-me/aliases.bash"
 [[ -r $_cm_aliases ]] && source "$_cm_aliases"

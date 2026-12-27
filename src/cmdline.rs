@@ -105,7 +105,7 @@ pub fn is_wrapper(name: &str) -> bool {
     wrapper(name).is_some()
 }
 
-fn assignment(word: &str) -> bool {
+pub(crate) fn assignment(word: &str) -> bool {
     word.split_once('=').is_some_and(|(name, _)| {
         let mut b = name.bytes();
         b.next().is_some_and(|c| c.is_ascii_alphabetic() || c == b'_') && b.all(|c| c.is_ascii_alphanumeric() || c == b'_')

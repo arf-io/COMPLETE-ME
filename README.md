@@ -261,6 +261,9 @@ complete-me alias --abbr gst git status         # expands as you type
 complete-me func mkcd 'mkdir -p $1; and cd $1'  # a real function
 ```
 
+That is for fish. `--shell bash`, `--shell zsh` or `--shell all` makes them there too, with the same
+completions. zsh also completes the plain aliases of your own `.zshrc`, such as `alias k=kubectl`.
+
 In fish, `complete-me alias --list` shows managed aliases and fish aliases from the running shell.
 Use `complete-me func --list` to see fish functions and `complete-me func --save NAME` to save a
 function already defined in the shell. A function created with `complete-me func NAME 'BODY'`
