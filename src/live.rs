@@ -400,7 +400,7 @@ pub(crate) fn scoped_candidates_with_right(words: &[String], current: &str, scop
 }
 
 /// The lists a spec file can name for a value. A spec names a list and never a command.
-pub(crate) const LISTS: &[&str] = &["fido2-devices"];
+pub(crate) const LISTS: &[&str] = &["fido2-devices", "commands", "generated-commands"];
 
 pub(crate) fn listed(tool: &str, lists: &[String], current: &str, scope: &Scope) -> Rows {
     if let Some(reason) = scope.blocker(tool) {
@@ -414,7 +414,13 @@ pub(crate) fn listed(tool: &str, lists: &[String], current: &str, scope: &Scope)
 }
 
 fn from_lists(lists: &[String], current: &str) -> Rows {
-    let rows = if lists.iter().any(|list| list == "fido2-devices") { fido2::devices() } else { vec![] };
+    let named = |names: Vec<String>| names.into_iter().map(|name| (name, String::new())).collect::<Rows>();
+    let rows: Rows = lists.iter().flat_map(|list| match list.as_str() {
+        "fido2-devices" => fido2::devices(),
+        "commands" => named(crate::bulk::collect(&crate::bulk::path_dirs(), &[], &[]).targets.into_iter().map(|t| t.name).collect()),
+        "generated-commands" => named(crate::bulk::generated_names()),
+        _ => vec![],
+    }).collect();
     rows.into_iter().filter(|(value, _)| value.starts_with(current)).map(|(v, d)| (v, crate::render::clean_desc(&d))).collect()
 }
 

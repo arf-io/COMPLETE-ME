@@ -11,6 +11,7 @@ use std::path::PathBuf;
 use yaml_rust2::{Yaml, YamlLoader};
 
 const BUILT_IN: &[(&str, &str)] = &[
+    ("complete-me", include_str!("../specs/complete-me.yaml")),
     ("fido2-token", include_str!("../specs/fido2-token.yaml")),
     ("fido2-cred", include_str!("../specs/fido2-cred.yaml")),
     ("fido2-assert", include_str!("../specs/fido2-assert.yaml")),

@@ -14,6 +14,8 @@ everything at once:
     complete-me gen --all-executables --list   # what would be generated, and from where
     complete-me gen --all-on-path --limit 100  # a sample first
 
+The installer does the first two with `--generate path` and `--generate all`, and asks when you run it by hand.
+
 - **--all-executables** adds `/bin`, `/sbin`, `/usr/bin`, `/usr/sbin`, `/usr/local/bin`,
   `/usr/local/sbin` and `/opt/homebrew/{bin,sbin}` when they are not on PATH, and the programs in
   the `MacOS`, `bin`, `sbin`, `Helpers` and `libexec` folders of `/Applications/**.app`,
@@ -114,8 +116,9 @@ forms:
 
 - **Values:** `kind` is `file`, `dir`, `choice`, `number` or `text` (the default). `name` replaces
   the key as the name shown.
-- **Live values:** `live: fido2-devices` lists the security keys plugged in. A spec can name a list
-  that COMPLETE-ME has, never a command.
+- **Live values:** `live: fido2-devices` lists the security keys plugged in, `commands` the commands on
+  PATH, and `generated-commands` those with generated completions. A spec can name a list that
+  COMPLETE-ME has, never a command.
 - **Switches:** `-s|--shape` are two spellings, the word after them names a value, and `...` at the
   end means it can be repeated. `switches` describes a switch in general, `says` in one form.
 - **Operands:** `box`, `"[box]"` when optional, `box...` when repeated. `operands: unknown` says

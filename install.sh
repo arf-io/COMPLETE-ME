@@ -9,6 +9,8 @@
 #   ./install.sh --shells fish    only these shells (space or comma separated: fish bash zsh)
 #   ./install.sh --dry-run        print what would happen, change nothing
 #   ./install.sh --with-blesh     bash: also install ble.sh (fish-style suggestions + highlighting for bash)
+#   ./install.sh --generate path  also generate completions for every command on PATH now; "all" adds the
+#                                 system folders and application bundles, "none" is the default. Takes minutes
 #   ./install.sh --uninstall      remove everything this script added (generated caches are kept)
 #
 #   curl -fsSL <raw url>/install.sh | bash     clones into ~/.local/share/complete-me, then installs
@@ -28,7 +30,7 @@ CONF="${XDG_CONFIG_HOME:-$HOME/.config}"
 FISH_CONF="$CONF/fish/conf.d/complete_me.fish"
 MARK="# complete-me"
 
-YES=0 DEPS=1 DRY=0 SHELLS="fish bash zsh" UNINSTALL=0 BLESH=0 PREBUILT=""
+YES=0 DEPS=1 DRY=0 SHELLS="fish bash zsh" UNINSTALL=0 BLESH=0 PREBUILT="" GENERATE=""
 while [ $# -gt 0 ]; do
     case "$1" in
         -y|--yes) YES=1 ;;
@@ -40,7 +42,10 @@ while [ $# -gt 0 ]; do
         --shells) SHELLS="${2//,/ }"; shift ;;
         --uninstall) UNINSTALL=1 ;;
         --with-blesh) BLESH=1 ;;
-        -h|--help) sed -n '2,22p' "$0" 2>/dev/null | sed 's/^# \{0,1\}//'; exit 0 ;;
+        --generate)
+            case "${2:-}" in none|path|all) ;; *) echo "--generate takes none, path or all" >&2; exit 2 ;; esac
+            GENERATE="$2"; shift ;;
+        -h|--help) sed -n '2,24p' "$0" 2>/dev/null | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) echo "unknown option: $1 (see --help)" >&2; exit 2 ;;
     esac
     shift
@@ -333,6 +338,27 @@ if [ "$DRY" = 1 ]; then echo "  [dry-run] would check the sandbox and parse ls";
     fi
     "$BIN_DIR/complete-me" show ls >/dev/null 2>&1 && ok "parsed 'ls' as a smoke test" || warn "'complete-me show ls' failed"
     ok "full test suite: make test"
+fi
+
+# ------------------------------------------------------------------ ahead of time
+step "Completions ahead of time"
+# Not for --yes: it takes minutes and asks every program for its help. No is the answer to a bare Enter.
+if [ -z "$GENERATE" ] && [ "$YES" = 0 ] && [ "$DRY" = 0 ] && { true </dev/tty; } 2>/dev/null; then
+    echo "  Each command gets its completions at its first Tab. All of those on PATH can have them now; that takes a few"
+    echo "  minutes and asks each program for its --help, in the sandbox, as its first Tab would."
+    printf '  %s?%s Generate them now? [y/N] ' "$Y" "$X" >/dev/tty
+    read -r a </dev/tty || a=n
+    case "$a" in y|Y|yes|YES) GENERATE=path ;; esac
+fi
+case "$GENERATE" in
+    path) bulk=--all-on-path ;;
+    all) bulk=--all-executables ;;
+    *) bulk="" ;;
+esac
+if [ -n "$bulk" ]; then
+    run "$BIN_DIR/complete-me" gen "$bulk" --quiet || warn "not all of it worked; run it again to go on:  complete-me gen $bulk"
+else
+    ok "each command at its first Tab. For all of them at once:  complete-me gen --all-on-path"
 fi
 
 # ------------------------------------------------------------------ tour

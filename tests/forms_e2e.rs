@@ -278,3 +278,45 @@ fn a_slow_key_does_not_hold_up_the_tab() {
     let out = home.me(&["live", "--line", "fido2-token -C "]);
     assert!(out.stdout.is_empty() && start.elapsed() < std::time::Duration::from_secs(3));
 }
+
+/// complete-me had completions for everybody's commands and none for its own.
+#[test]
+fn complete_me_completes_its_own_commands() {
+    for shell in shells() {
+        let home = Home::new(&format!("own-{shell}"));
+        std::fs::create_dir_all(home.tmp.join("cache/complete-me/fish")).unwrap();
+        std::fs::write(home.tmp.join("cache/complete-me/fish/keybox.fish"), "").unwrap();
+        let tab = |line: &str| home.tab(shell, line, &|_| {});
+        let bulk = tab("complete-me gen --");
+        for flag in ["--all-on-path", "--all-executables", "--refresh", "--force"] {
+            assert!(bulk.iter().any(|w| w == flag), "{shell}: {flag}: {bulk:?}");
+        }
+        assert_eq!(tab("complete-me gen --all-on-path --li"), ["--list", "--limit"], "{shell}");
+        assert_eq!(tab("complete-me gen --all-on-path --refr"), [""; 0], "{shell}: one or the other");
+        // Command names where one belongs, and only the generated ones to forget.
+        assert_eq!(tab("complete-me gen keyb"), ["keybox"], "{shell}");
+        // zsh generates for complete-me itself at its first Tab, so that one may be there too.
+        let made: Vec<_> = tab("complete-me forget ").into_iter().filter(|w| w != "complete-me").collect();
+        assert_eq!(made, ["keybox"], "{shell}");
+        assert_eq!(tab("complete-me doctor --shell z"), ["zsh"], "{shell}");
+        assert!(tab("complete-me sn").contains(&"snippets".to_string()), "{shell}");
+        assert!(home.calls().is_empty(), "{shell}: {:?}", home.calls());
+    }
+}
+
+/// These were completed by providers before complete-me had a spec, and still are.
+#[test]
+fn commands_with_a_provider_keep_it() {
+    let home = Home::new("providers");
+    std::fs::create_dir_all(home.tmp.join("work/.complete-me")).unwrap();
+    std::fs::write(home.tmp.join("work/.complete-me/recipes.json"), r#"{"logs": ["printf", "%s", "{message}"]}"#).unwrap();
+    std::fs::create_dir_all(home.tmp.join("config/complete-me")).unwrap();
+    std::fs::write(home.tmp.join("config/complete-me/proxmox-hosts"), "alpha-node\n").unwrap();
+    for shell in shells() {
+        let tab = |line: &str| home.tab(shell, line, &|_| {});
+        assert!(tab("complete-me recipe ex").iter().any(|w| w.trim() == "expand"), "{shell}: {:?}", tab("complete-me recipe ex"));
+        assert!(tab("complete-me recipe show lo").iter().any(|w| w.trim() == "logs"), "{shell}: {:?}", tab("complete-me recipe show lo"));
+        assert!(tab("complete-me proxmox alp").iter().any(|w| w.trim() == "alpha-node"), "{shell}: {:?}", tab("complete-me proxmox alp"));
+        assert!(tab("complete-me cloud la").iter().any(|w| w.trim() == "lambda"), "{shell}: {:?}", tab("complete-me cloud la"));
+    }
+}

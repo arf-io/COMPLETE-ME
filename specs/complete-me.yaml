@@ -1,0 +1,170 @@
+# COMPLETE-ME's own commands. tests/forms.rs holds this file against `complete-me --help`.
+# recipe, proxmox, kube, cloud and zfs-path are completed by their providers (extras::own_provider);
+# here they only have a name. Undocumented words that the shells use are not in here.
+tool: complete-me
+about: Completions for everything, safely
+values:
+  command: {live: commands}
+  generated: {live: generated-commands, name: command with generated completions}
+  count: {kind: number}
+  shell: {kind: choice, choices: {fish: "", bash: "", zsh: ""}}
+  any-shell: {kind: choice, choices: {fish: "", bash: "", zsh: "", all: all three}}
+  name: {}
+  text: {}
+  word: {}
+  argument: {}
+  line: {about: "the line, up to the cursor"}
+  pattern: {name: regex}
+  expression: {about: "arithmetic, in quotes"}
+  code: {about: "Bash code, in quotes"}
+  file: {kind: file}
+  provider: {kind: choice, choices: {git: "", docker: "", podman: "", proxmox: "", zfs: "", kube: "", aws: "", cloud: "", agents: "", eslogger: "", fido2-token: "", fido2-cred: "", fido2-assert: ""}}
+  slot: {kind: choice, choices: {git: a git address, url: an address, path: a path that exists, dir: a folder that exists}}
+switches:
+  --version: Show the version
+  --help: Show all commands
+forms:
+  - {needs: [--version], operands: []}
+  - {needs: [--help], operands: []}
+commands:
+  gen:
+    about: Generate completions
+    switches:
+      --all-on-path: "Every command on PATH, ahead of time"
+      --all-executables: "Also the system folders and the programs in application bundles, which are never run"
+      --refresh: "Again, for all that were generated before"
+      --list: "Only print what would be generated, and from where"
+      --jobs: "Commands at a time; half the CPUs without it, at most 8"
+      --limit: Stop after so many commands
+      --force: "Also when fresh, and where fish has its own"
+      --quick: "The first pass only, about a second for each"
+      --quiet: Say nothing of each command
+    forms:
+      - about: The commands named
+        allows: [--force, --quick, --quiet]
+        operands: [command...]
+      - about: Every command on PATH
+        needs: [--all-on-path]
+        allows: [--list, --jobs count, --limit count, --force, --quick, --quiet]
+        operands: []
+      - about: Every executable
+        needs: [--all-executables]
+        allows: [--list, --jobs count, --limit count, --force, --quick, --quiet]
+        operands: []
+      - about: Those generated before
+        needs: [--refresh]
+        allows: [--list, --jobs count, --limit count, --force, --quick, --quiet]
+        operands: []
+  show:
+    about: Print what is understood of a command
+    switches: {--json: As JSON, --quick: The first pass only}
+    forms: [{allows: [--json, --quick], operands: [command]}]
+  forget:
+    about: Delete generated completions
+    forms: [{operands: [generated...]}]
+  list:
+    about: List the commands with generated completions
+    forms: [{operands: []}]
+  explain:
+    about: "Explain a command line: find expressions, regexes, flags"
+    switches: {--line: The whole line as one word}
+    forms:
+      - {needs: [--line line], operands: []}
+      - {operands: [word...]}
+  regex:
+    about: "Regexes: explain, complete, build"
+    commands:
+      explain: {about: Say what each part means, forms: [{operands: [pattern]}]}
+      complete: {about: What may come next in a pattern, forms: [{operands: [word...]}]}
+      build: {about: "Build one live, with fzf", forms: [{operands: [word...]}]}
+      flavor: {about: Which kind of regex a command reads, forms: [{operands: [word...]}]}
+  find:
+    about: "The expressions of find: explain, values, operators"
+    commands:
+      explain: {about: Say what an expression does, forms: [{operands: [word...]}]}
+      values: {about: What a test can take, forms: [{operands: [word]}]}
+      operators: {about: What can stand between two tests, forms: [{operands: []}]}
+  ssh-options:
+    about: "What ssh -oKey=Value can take"
+    switches: {--current: What is typed so far}
+    forms: [{allows: [--current text], operands: []}]
+  alias:
+    about: Aliases that keep their completions
+    switches:
+      --list: List them
+      --rm: Remove some
+      --shell: The shell it is for
+      --abbr: "A fish abbreviation, which expands as you type"
+      --wraps: Complete like this command
+      --desc: Its description
+    forms:
+      - {needs: [--list], operands: []}
+      - {needs: [--rm], operands: [name...]}
+      - {allows: [--shell any-shell, --abbr, --wraps command, --desc text], operands: [name, command, "[argument...]"]}
+  func:
+    about: Functions that keep their completions
+    switches: {--shell: The shell it is for, --wraps: Complete like this command, --desc: Its description}
+    forms: [{allows: [--shell any-shell, --wraps command, --desc text], operands: [name, "[code...]"]}]
+  live:
+    about: Live values for a command line
+    switches:
+      --explain: Say which source was asked and what came of it
+      --coverage: List what has live values
+      --line: "The line, up to the cursor"
+      --current: The word being typed
+      --json: As JSON
+    forms:
+      - {needs: [--explain, --line line], allows: [--json], operands: []}
+      - {needs: [--coverage], allows: [--json], operands: ["[provider]"]}
+      - {allows: [--current text], operands: [command, "[argument...]"]}
+  specs:
+    about: List the tools whose forms are known
+    forms: [{operands: []}]
+  doctor:
+    about: "Look at Tab, the cache and a live lookup"
+    switches: {--shell: The shell to look at, --command: What answers for this command, --line: "What answers at the end of this line", --json: As JSON}
+    forms:
+      - {needs: [--command command], allows: [--shell shell, --json], operands: []}
+      - {needs: [--line line], allows: [--shell shell, --json], operands: []}
+      - {allows: [--shell shell, --json], operands: []}
+  env:
+    about: Look at a file of variables and apply it
+    commands:
+      diff: {about: What a file would change, forms: [{operands: [file]}]}
+      apply: {about: "Apply it, in fish", switches: {--yes: Without asking}, forms: [{allows: [--yes], operands: [file]}]}
+      undo: {about: "Take the last one back, in fish", forms: [{operands: []}]}
+  path:
+    about: Look at PATH
+    commands:
+      why: {about: Which program a name means and what it hides, forms: [{operands: [command]}]}
+  proxmox: {about: "pct, qm, pvesm, zfs or zpool on a configured node", forms: [{operands: [argument...]}]}
+  cloud: {about: Lambda Cloud instances or DreamHost DNS names, forms: [{operands: [argument...]}]}
+  kube: {about: kubectl with a chosen context and namespace, forms: [{operands: [argument...]}]}
+  zfs-path: {about: The folder of a mounted dataset, forms: [{operands: [argument...]}]}
+  recipe: {about: Commands kept with a project, forms: [{operands: [argument...]}]}
+  log-predicate:
+    about: "Build a predicate for the macOS log, with fzf"
+    forms: [{operands: []}]
+  calc:
+    about: Work out an expression
+    switches: {--receipt: Number each step of a chain, --last: The result before this one}
+    forms: [{allows: [--receipt, --last count], operands: [expression]}]
+  bytes:
+    about: Landmarks and offsets of a file
+    forms: [{operands: [file]}]
+  snippets:
+    about: "Snippets, and the Bash phrasebook for fish"
+    commands:
+      list: {about: List them, forms: [{allows: [--shell shell], operands: []}]}
+      phrasebook: {about: "Bash, and how fish says it", forms: [{operands: []}]}
+      fish-abbrs: {about: As fish abbreviations, forms: [{operands: []}]}
+      pick: {about: "Choose one, with fzf", forms: [{allows: [--shell shell], operands: []}]}
+  bash2fish:
+    about: "Translate Bash to fish, with a safety check"
+    forms: [{operands: ["[code]"]}]
+  extras:
+    about: What Bash and zsh ask at each Tab
+    forms: [{operands: [argument...]}]
+  clip:
+    about: "The clipboard, if it fits"
+    forms: [{operands: [slot]}]

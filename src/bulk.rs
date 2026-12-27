@@ -485,13 +485,21 @@ pub fn generated_names() -> Vec<String> {
     names
 }
 
+/// Whether there is a process with this number, whoever's it is.
+fn running(pid: libc::pid_t) -> bool {
+    // Signal 0 is not sent; only the answer counts.
+    pid > 0 && (unsafe { libc::kill(pid, 0) } == 0 || std::io::Error::last_os_error().raw_os_error() != Some(libc::ESRCH))
+}
+
 struct Lock(PathBuf);
 
 impl Lock {
-    /// One bulk run at a time per cache. A lock older than six hours is stale.
+    /// One bulk run at a time per cache. A lock is stale when its run is gone (Ctrl-C leaves it
+    /// behind) or when it is older than six hours.
     fn take() -> Option<Lock> {
         let path = util::cache_dir("log").join("gen-all.lock");
-        if age_secs(&path).is_some_and(|age| age > 6 * 3600) {
+        let gone = std::fs::read_to_string(&path).ok().and_then(|pid| pid.trim().parse().ok()).is_some_and(|pid| !running(pid));
+        if gone || age_secs(&path).is_some_and(|age| age > 6 * 3600) {
             let _ = std::fs::remove_file(&path);
         }
         let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(&path).ok()?;

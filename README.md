@@ -50,7 +50,9 @@ factorials with double-precision numbers. [Calculator syntax and examples](docs/
 
 ### Completions out of thin air
 The first Tab on an unknown command generates its completions on the spot. Commands you run get
-learned in the background, so the second Tab is instant too.
+learned in the background, so the second Tab is instant too. To have them all before you ask, run
+`complete-me gen --all-on-path`: a few minutes for a few thousand commands, and you can stop it and go on
+later. `--list` shows what it would do. See [the reference](docs/completion.md#generate-for-every-command).
 
 It reads help text in several formats:
 - GNU, argparse, click, clap, cobra, commander.js, GLib, and man pages. mdoc pages that
@@ -339,7 +341,8 @@ builds and installs `~/.local/bin/complete-me`, connects the shells you pick, ru
 check, and gives you a short tour. Run `make test` for the full suite. Use `--binary PATH` to
 install a trusted prebuilt executable with the matching checkout, for example on a host without Rust.
 
-Options: `--yes`, `--dry-run`, `--no-deps`, `--binary PATH`, `--shells fish,bash`, `--with-blesh`, `--uninstall`.
+Options: `--yes`, `--dry-run`, `--no-deps`, `--binary PATH`, `--shells fish,bash`, `--with-blesh`, `--generate none|path|all`
+(completions for every command right away; `none` unless you say so), `--uninstall`.
 
 If you'd rather type `make`: `make install`, `make install-yes`, `make test`, `make uninstall`.
 
@@ -370,6 +373,17 @@ tmux server for stateful tests. Provider fixtures cover services that require th
 or login. The GitHub workflow runs on Linux and macOS. A separate hosted workflow exercises a
 disposable Docker Compose project and the Linux help sandbox. See [testing](docs/testing.md) for
 the full matrix, opt-in commands, and coverage measurement.
+
+### Runners
+
+| Label | Used for | Why |
+|---|---|---|
+| `ubuntu-latest` | the check before a merge into the integration branch or into `main` | It needs Linux and no graphics card, and brings its own image: Rust on Debian 13, which has fish 4. |
+| `ubuntu-24.04`, `macos-latest` | the public tests of every push | Both systems that the program is for. What only a Mac has (`log`, Endpoint Security, `sandbox-exec`) is tested on the Mac alone. |
+| `ubuntu-22.04` | the test of the Linux help sandbox | Bubblewrap may open its namespaces there without a change to the system. |
+| `ubuntu-24.04-arm`, `macos-15-intel` | packages of a release | One package for each processor. |
+
+For the first label see RUNNERS.md in the promotion repository; the others are GitHub's hosted machines.
 
 ## Releases
 

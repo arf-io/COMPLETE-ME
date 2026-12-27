@@ -433,6 +433,12 @@ pub(crate) fn next_out(tool: &crate::model::Command, line: &Line, history: &[Str
     out
 }
 
+/// The commands of complete-me that a provider of their own completes. Its spec only names them.
+fn own_provider(words: &[String]) -> bool {
+    matches!(words, [tool, sub, ..] if basename(tool) == "complete-me"
+        && matches!(sub.as_str(), "recipe" | "proxmox" | "kube" | "cloud" | "zfs-path"))
+}
+
 /// `complete-me _next`: the same answer for fish, which hands over its history lines.
 pub fn run_next(args: &[String]) -> i32 {
     use std::io::Read;
@@ -443,6 +449,9 @@ pub fn run_next(args: &[String]) -> i32 {
     let _ = input.take(4_000_000).read_to_string(&mut old);
     let line = split_line(&left);
     let Some(first) = line.words.first() else { return 0 };
+    if own_provider(&line.words) {
+        return 0;
+    }
     let name = a.value("--tool").unwrap_or_else(|| basename(first).to_string());
     let Some(tool) = crate::specs::lookup(&name) else { return 0 };
     let history: Vec<String> = old.lines().map(String::from).collect();
@@ -474,7 +483,7 @@ fn compute_with_right(line: &Line, right: &str, history: &[String], want_clip: b
         return out;
     }
 
-    if let Some(tool) = crate::specs::lookup(cmd) {
+    if let Some(tool) = crate::specs::lookup(cmd).filter(|_| !own_provider(words)) {
         return next_out(&tool, line, history, crate::forms::switches_follow());
     }
 

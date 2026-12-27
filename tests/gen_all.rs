@@ -292,3 +292,25 @@ fn installed_fish_completions_are_found_without_the_users_configuration() {
     assert_eq!(report["democli"], "generated", "{report:?}");
     let _ = std::fs::remove_dir_all(&fx.root);
 }
+
+/// Ctrl-C ends a run before it can take its lock away. Going on later is what such a run is for.
+#[test]
+fn a_stopped_run_does_not_keep_the_next_one_out() {
+    let fx = Fx::new("stopped");
+    let lock = fx.cache("log/gen-all.lock");
+    std::fs::create_dir_all(lock.parent().unwrap()).unwrap();
+    // The number of a process that has ended and was waited for.
+    let mut gone = std::process::Command::new("true").spawn().unwrap();
+    gone.wait().unwrap();
+    std::fs::write(&lock, gone.id().to_string()).unwrap();
+    let out = fx.cmd(&["gen", "--all-on-path", "--limit", "1", "--quiet"]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(!lock.exists());
+    // One that is there keeps its lock, and so does one that has not written its number yet.
+    for held in [std::process::id().to_string(), String::new()] {
+        std::fs::write(&lock, &held).unwrap();
+        let out = fx.cmd(&["gen", "--all-on-path", "--limit", "1", "--quiet"]);
+        assert_eq!(out.status.code(), Some(1), "{held:?}");
+        assert_eq!(std::fs::read_to_string(&lock).unwrap(), held);
+    }
+}

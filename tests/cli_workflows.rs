@@ -269,3 +269,40 @@ fn reinstall_updates_a_moved_runtime_and_preserves_other_shell_setup() {
         if name == "bash" { assert!(content.contains("(( BASH_VERSINFO[0] >= 4 )) && [ -f ")); }
     }
 }
+
+/// Generating ahead takes minutes and asks every program for its help, so it is a choice: not made
+/// for anybody who did not say so, `--yes` included.
+#[test]
+fn the_installer_generates_ahead_only_when_asked() {
+    use std::os::unix::fs::PermissionsExt;
+    let f = Fixture::new();
+    std::fs::write(f.dir.join(".bashrc"), "").unwrap();
+    let stand_in = f.dir.join("stand-in");
+    let calls = f.dir.join("calls");
+    std::fs::write(&stand_in, format!("#!/bin/sh\necho \"$*\" >>'{}'\ncase $1 in --version) echo 'complete-me 0' ;; gen) exit 1 ;; esac\n", calls.display())).unwrap();
+    std::fs::set_permissions(&stand_in, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let install = |more: &[&str]| {
+        let _ = std::fs::remove_file(&calls);
+        let out = Command::new("bash").arg(concat!(env!("CARGO_MANIFEST_DIR"), "/install.sh"))
+            .args(["--yes", "--no-deps", "--shells", "bash", "--binary", stand_in.to_str().unwrap()]).args(more)
+            .env("HOME", &f.dir).env("XDG_CONFIG_HOME", f.dir.join("config")).env("XDG_CACHE_HOME", f.dir.join("cache"))
+            .output().unwrap();
+        let made: Vec<String> = std::fs::read_to_string(&calls).unwrap_or_default().lines().filter(|l| l.starts_with("gen")).map(String::from).collect();
+        (out.status.code(), String::from_utf8_lossy(&out.stdout).into_owned(), made)
+    };
+    for more in [&[][..], &["--generate", "none"]] {
+        let (code, said, made) = install(more);
+        assert_eq!((code, made), (Some(0), vec![]), "{more:?}");
+        assert!(said.contains("complete-me gen --all-on-path"), "says how to do it later: {said}");
+    }
+    // The stand-in fails here, and the rest of the installation stands.
+    assert_eq!(install(&["--generate", "path"]).2, ["gen --all-on-path --quiet"]);
+    let (code, _, made) = install(&["--generate", "all"]);
+    assert_eq!((code, made), (Some(0), vec!["gen --all-executables --quiet".to_string()]));
+    let (code, said, made) = install(&["--generate", "path", "--dry-run"]);
+    assert_eq!((code, made), (Some(0), vec![]));
+    assert!(said.contains("gen --all-on-path"), "{said}");
+    for more in [&["--generate", "some"][..], &["--generate"]] {
+        assert_eq!(install(more).0, Some(2), "{more:?}");
+    }
+}

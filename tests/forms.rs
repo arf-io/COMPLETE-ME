@@ -185,6 +185,29 @@ fn every_built_in_spec_can_be_read() {
     }
 }
 
+/// The commands of `complete-me --help` and those of its spec are the same.
+#[test]
+fn the_spec_of_complete_me_has_every_command_of_its_help() {
+    let help = std::process::Command::new(env!("CARGO_BIN_EXE_complete-me")).arg("--help").output().unwrap();
+    let help = String::from_utf8(help.stdout).unwrap();
+    let mut told: Vec<&str> = vec![];
+    for line in help.lines().filter(|l| l.starts_with("  ") && !l.starts_with("   ") && !l.starts_with("  -")) {
+        // `alias / func` stands for two.
+        let (names, _) = line.trim_start().split_once("  ").unwrap();
+        let words: Vec<&str> = names.split_whitespace().collect();
+        told.push(words[0]);
+        if words.get(1) == Some(&"/") {
+            told.push(words[2]);
+        }
+    }
+    told.sort();
+    told.dedup();
+    let (_, _, tool) = specs::all().into_iter().find(|(name, _, _)| name == "complete-me").expect("no spec of its own");
+    let mut known: Vec<String> = tool.unwrap().subcommands.keys().cloned().collect();
+    known.sort();
+    assert_eq!(known, told);
+}
+
 fn fido(tool: &str, line: &str, cur: &str) -> Next {
     let (_, _, spec) = specs::all().into_iter().find(|(name, _, _)| name == tool).unwrap();
     next(&spec.unwrap(), &words(line), cur, true)

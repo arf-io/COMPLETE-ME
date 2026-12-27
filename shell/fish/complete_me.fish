@@ -1111,20 +1111,14 @@ function __complete_me_recipe_edit
     end
 end
 
-complete -c complete-me -n '__fish_use_subcommand' -xa 'gen show forget list explain doctor env recipe regex find ssh-options alias func path proxmox kube cloud zfs-path bytes snippets bash2fish'
+# Its own commands come from its spec, specs/complete-me.yaml, as in Bash and zsh. Below is what a
+# provider answers, and what only the fish function above can do.
+complete -c complete-me -f -k -a '(__complete_me_next complete-me)'
 complete -c complete-me -n '__fish_seen_subcommand_from proxmox kube cloud zfs-path' -k -x -a '(__complete_me_live)'
 complete -c complete-me -n __complete_me_recipe_slot -x -k -a '(__complete_me_recipe_candidates)'
-complete -c complete-me -n '__fish_seen_subcommand_from env; and not __fish_seen_subcommand_from diff apply undo' -xa 'diff apply undo'
-complete -c complete-me -n '__fish_seen_subcommand_from env; and __fish_seen_subcommand_from apply' -l yes -d 'Apply without prompting'
-complete -c complete-me -n '__fish_seen_subcommand_from alias func' -l list -d 'List definitions in fish'
-complete -c complete-me -n '__fish_seen_subcommand_from alias func' -l wraps -xa '(__fish_complete_command)' -d 'Inherit completions from this command'
-complete -c complete-me -n '__fish_seen_subcommand_from alias func' -l desc -x -d 'Set a description'
-complete -c complete-me -n '__fish_seen_subcommand_from alias func' -l shell -xa 'fish bash zsh all' -d 'Write for this shell'
+complete -c complete-me -n '__fish_seen_subcommand_from func' -l list -d 'List definitions in fish'
 complete -c complete-me -n '__fish_seen_subcommand_from func' -l save -xa '(functions --names)' -d 'Save a fish function'
-complete -c complete-me -n '__fish_seen_subcommand_from alias' -l abbr -d 'Create a fish abbreviation'
-complete -c complete-me -n '__fish_seen_subcommand_from alias' -l rm -x -d 'Remove a managed definition'
-complete -c complete-me -n '__fish_seen_subcommand_from path; and not __fish_seen_subcommand_from add list why' -xa 'list add why'
-complete -c complete-me -n '__fish_seen_subcommand_from path; and __fish_seen_subcommand_from why' -xa '(__fish_complete_command)'
+complete -c complete-me -n '__fish_seen_subcommand_from path; and not __fish_seen_subcommand_from add list why' -xa 'list add'
 complete -c complete-me -n '__fish_seen_subcommand_from path; and __fish_seen_subcommand_from add' -a '(__fish_complete_directories (__complete_me_current))' -f
 for __cm_flag in append prepend global universal path move verbose dry-run
     complete -c complete-me -n '__fish_seen_subcommand_from path; and __fish_seen_subcommand_from add' -l $__cm_flag
