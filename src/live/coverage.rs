@@ -65,6 +65,9 @@ catalog! {
     "cloud", "Lambda Cloud instances", "cm-cloud lambda instances ", "Lambda Cloud API";
     "cloud", "DreamHost DNS record names", "cm-cloud dreamhost records ", "DreamHost DNS API";
     "cloud", "Hugging Face repositories", "hf download ", "Local Hugging Face cache";
+    "fido2-token", "Security keys", "fido2-token -I ", "The plain fido2-token -L, which asks for no PIN";
+    "fido2-cred", "Security keys", "fido2-cred -M ", "The plain fido2-token -L, which asks for no PIN";
+    "fido2-assert", "Security keys", "fido2-assert -G ", "The plain fido2-token -L, which asks for no PIN";
     "agents", "CLI commands and options", "codex exec ", "Bundled agent grammar and local agents.json";
     "agents", "Local session IDs and configured model names", "codex resume ", "Local session metadata and agents.json";
 }
@@ -81,17 +84,28 @@ const LIMITS: &[(&str, &str, &str)] = &[
     ("zfs", "Remote paths within datasets", "local-mount-only"),
     ("kube", "Cross-namespace execution outside qualified resource commands", "explicit-namespace-required"),
     ("aws", "Resources outside the selected AWS profile and region", "explicit-scope"),
+    ("fido2-token", "Relying parties, credential IDs and fingerprint templates", "needs-the-pin; name and history only"),
     ("agents", "Account-side models and remote agent sessions", "local-catalog-and-indexes"),
 ];
 
 pub(super) fn run(args: &[String], structured: bool) -> i32 {
     let tool = match args {
         [] => None,
-        [tool] if SLOTS.iter().any(|slot| slot.tool == tool) => Some(tool.as_str()),
-        _ => { eprintln!("usage: complete-me live --coverage [--json] [git|docker|podman|proxmox|zfs|kube|aws|cloud|agents|eslogger]"); return 2; }
+        [tool] if SLOTS.iter().any(|slot| slot.tool == tool) || crate::specs::lookup(tool).is_some() => Some(tool.as_str()),
+        _ => { eprintln!("usage: complete-me live --coverage [--json] [git|docker|podman|proxmox|zfs|kube|aws|cloud|agents|eslogger|fido2-token|fido2-cred|fido2-assert]"); return 2; }
     };
     let slots = SLOTS.iter().filter(|slot| tool.is_none_or(|tool| slot.tool == tool));
     let limits = LIMITS.iter().filter(|(name, _, _)| tool.is_none_or(|tool| *name == tool));
+    // What is known of each tool's operands. A tool without forms is not in the list: unknown.
+    let forms: Vec<_> = crate::specs::all().into_iter()
+        .filter(|(name, _, _)| tool.is_none_or(|tool| name == tool))
+        .filter_map(|(name, origin, spec)| {
+            let spec = spec.ok()?;
+            let nodes = spec.walk();
+            let nodes = nodes.iter().filter(|(_, node)| !node.forms.is_empty());
+            let count: usize = nodes.clone().map(|(_, node)| node.forms.len()).sum();
+            Some((name, origin, count, if nodes.clone().all(|(_, node)| node.operands_known()) { "known" } else { "unknown" }))
+        }).collect();
     if structured {
         let slots: Vec<_> = slots.map(|slot| json!({
             "tool": slot.tool, "value": slot.value, "example": slot.example, "source": slot.source,
@@ -99,10 +113,16 @@ pub(super) fn run(args: &[String], structured: bool) -> i32 {
         let limits: Vec<_> = limits.map(|(tool, value, status)| json!({
             "tool": tool, "value": value, "status": status,
         })).collect();
-        println!("{}", json!({"slots": slots, "limits": limits}));
+        println!("{}", json!({"slots": slots, "limits": limits, "forms": forms.iter().map(|(name, origin, count, operands)| json!({
+            "tool": name, "origin": origin, "forms": count, "operands": operands,
+        })).collect::<Vec<_>>(), "operands_without_forms": "unknown"}));
     } else {
         for slot in slots {
             println!("{}\t{}\t{}\t{}", slot.tool, slot.value, slot.example, slot.source);
+        }
+        println!("\nForms (the operands of any other tool are unknown)");
+        for (name, origin, count, operands) in forms {
+            println!("{name}\t{count} forms, {origin}\toperands {operands}");
         }
         println!("\nCoverage limits");
         for (tool, value, status) in limits {

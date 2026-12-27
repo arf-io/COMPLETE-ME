@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Line and branch coverage of this crate, held to the kept figures.
+# Usage: bash ci/coverage BASE_COMMIT
+set -euo pipefail
+cd "$(dirname "$0")/.."
+base=${1:?usage: bash ci/coverage BASE_COMMIT}
+git cat-file -e "$base^{commit}"
+
+# Homebrew's rustc ships without the LLVM tools; use the matching LLVM beside it.
+if command -v brew >/dev/null; then
+    llvm="$(brew --prefix llvm)/bin"
+    export LLVM_COV="$llvm/llvm-cov" LLVM_PROFDATA="$llvm/llvm-profdata"
+fi
+export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-8}"
+
+python3 -B -m unittest discover -s ci -p 'test_*.py'
+work=$(mktemp -d)
+# cargo llvm-cov leaves dependencies out, so these figures are this crate's alone.
+# RUSTC_BOOTSTRAP: branch coverage is still an unstable compiler option.
+RUSTC_BOOTSTRAP=1 COMPLETE_ME_REQUIRE_TEST_TOOLS=1 \
+    cargo llvm-cov --locked --branch --ignore-filename-regex '(^|/)(rustlib|tests)/' \
+    --json --summary-only --output-path "$work/measured.json"
+
+# Code for one system is not compiled on the other, so each has its own kept figures.
+case "$(uname -s)" in
+    Darwin) best=ci/coverage-best.json ;;
+    *) best=ci/coverage-best-linux.json ;;
+esac
+kept=("$best")
+# The target branch's figures count too, so a pull cannot lower its own bar.
+if [ -n "$(git ls-tree --name-only "$base" "$best")" ]; then
+    git show "$base:$best" > "$work/base.json"
+    kept+=("$work/base.json")
+fi
+python3 -B ci/coverage_ratchet.py "$work/measured.json" "${kept[@]}"

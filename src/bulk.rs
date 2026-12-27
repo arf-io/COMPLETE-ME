@@ -219,11 +219,25 @@ pub fn path_dirs() -> Vec<PathBuf> {
 
 // ---------------------------------------------------------------- native completions
 
-const FISH_NATIVE: &str = "for n in $argv
+/// `--no-config` skips the user's configuration and with it the search path fish builds there, so
+/// the folders are named here. fish before 4.1 keeps its own completions in the data folder; later
+/// versions carry them inside and answer `status get-file`.
+const FISH_NATIVE: &str = "set -l dirs $fish_complete_path
+if not set -q dirs[1]
+    set -l data $HOME/.local/share
+    test -n \"$XDG_DATA_HOME\"; and set data $XDG_DATA_HOME
+    set -l shared /usr/local/share /usr/share
+    test -n \"$XDG_DATA_DIRS\"; and set shared (string split -n : -- \"$XDG_DATA_DIRS\")
+    set -l prefix (status fish-path | path resolve | path dirname | path dirname)
+    set dirs $__fish_config_dir/completions $__fish_sysconf_dir/completions \\
+        $data/fish/vendor_completions.d $shared/fish/vendor_completions.d $prefix/share/fish/vendor_completions.d
+    test -n \"$__fish_data_dir\"; and set -a dirs $__fish_data_dir/completions
+end
+for n in $argv
     if status get-file completions/$n.fish >/dev/null 2>&1
         echo $n; continue
     end
-    for d in $fish_complete_path
+    for d in $dirs
         string match -q -- '*/generated_completions' $d; and continue
         string match -q -- '*/complete-me/fish' $d; and continue
         if test -e $d/$n.fish
@@ -352,6 +366,8 @@ pub fn gen_one(name: &str, target: Option<&Target>, opts: GenOpts, native: Optio
                 let head: String = std::fs::read_to_string(&fish).unwrap_or_default().chars().take(300).collect();
                 // Made by this version: an older one may have read the same sources worse.
                 let ours = head.contains(&format!("complete-me {} from", crate::VERSION));
+                // Made before the tool had a spec, or after its spec went away.
+                let ours = ours && head.contains(render::FROM_SPEC) == crate::specs::lookup(name).is_some();
                 if ours && age_secs(&fish).unwrap_or(u64::MAX) < MISS_TTL && !head.contains("--quick") {
                     return Outcome::Fresh;
                 }
@@ -360,7 +376,9 @@ pub fn gen_one(name: &str, target: Option<&Target>, opts: GenOpts, native: Optio
                 return Outcome::Fresh;
             }
         }
-        if native.unwrap_or_else(|| fish_has_completions(name)) {
+        // The user's own spec is a wish; a built-in one does not shadow what fish ships.
+        let own = matches!(crate::specs::local(name), Some(Ok(_)));
+        if !own && native.unwrap_or_else(|| fish_has_completions(name)) {
             return Outcome::Native;
         }
     }

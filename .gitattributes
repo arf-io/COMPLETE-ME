@@ -1,0 +1,3 @@
+# Capture outputs and golden tables include intentional spaces and tab delimiters.
+tests/fixtures/** whitespace=-blank-at-eol
+tests/golden/** whitespace=-blank-at-eol

@@ -1,0 +1,39 @@
+# A made-up tool: one letter means different things, and its actions are switches.
+tool: keybox
+about: Made-up key box
+switches-first: true
+values:
+  key-file: {kind: file, about: file with the key}
+  owner: {about: who the entry belongs to}
+  entry: {name: entry id}
+  shape: {kind: choice, choices: {round: a round one, square: a square one}}
+  box: {name: box, about: path of the box}
+  target: {kind: dir}
+switches:
+  -A: Add something
+  -W: Wipe the box
+  -v: Say more
+forms:
+  - about: Add an entry
+    needs: [-A, -k owner]
+    allows: [-v, -s|--shape shape]
+    operands: [box]
+  - about: Add a key
+    needs: [-A, -b, -k key-file]
+    allows: [-v]
+    operands: [box, "[shape]"]
+  - about: Rename an entry
+    needs: [-A, -i entry]
+    allows: [-t shape...]
+    operands: [box]
+  - about: Wipe the box
+    needs: [-W]
+    allows: [-v]
+    operands: [box]
+  - about: Unpack
+    needs: [-X]
+    allows: [-o target]
+    operands: ["key-file..."]
+  - about: Version
+    needs: [-V]
+    operands: []

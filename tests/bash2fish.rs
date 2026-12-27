@@ -172,3 +172,90 @@ fn bash_and_fish_agree() {
     eprintln!("bash2fish: {}/{} run identically in bash and fish", RUN.len() - fails.len(), RUN.len());
     assert!(fails.is_empty(), "{} of {} differ:\n{}", fails.len(), RUN.len(), fails.join("\n"));
 }
+
+/// fish before 4.1 expands ~ only when the slash after it is unquoted. `~user` has to stay a user name.
+#[test]
+fn an_assigned_tilde_keeps_its_slash_outside_the_quotes() {
+    for (bash, fish) in [
+        ("d=~", "set d ~"),
+        ("d=~/", "set d ~/"),
+        ("d=~/projects", "set d ~/'projects'"),
+        ("d=~/'my files'/x", "set d ~/'my files''/x'"),
+        ("d=~root/x", "set d ~root/'x'"),
+        ("d='~/x'", "set d '~/x'"),
+    ] {
+        assert_eq!(sh::to_fish(bash).unwrap().trim_end(), fish, "{bash}");
+    }
+}
+
+/// One line of bash each, run in bash; its translation has to print the same bytes in fish.
+fn assert_same_output(tag: &str, cases: &[&str]) {
+    if !have("bash") || !have("fish") {
+        eprintln!("bash or fish missing; skipping");
+        return;
+    }
+    let mut fails = vec![];
+    for (i, src) in cases.iter().enumerate() {
+        let fish_code = sh::to_fish(src).unwrap_or_else(|e| panic!("{src}: not translated: {e}"));
+        let name = format!("{tag}-{i}");
+        let (bash, bash_status) = run("bash", src, &name);
+        let (fish, fish_status) = run("fish", &fish_code, &name);
+        if bash != fish || (bash_status == 0) != (fish_status == 0) {
+            fails.push(format!("{src}\n  fish code: {fish_code}\n  bash ({bash_status}): {bash:?}\n  fish ({fish_status}): {fish:?}"));
+        }
+    }
+    assert!(fails.is_empty(), "{}", fails.join("\n"));
+}
+
+#[test]
+fn ansi_c_escapes_mean_the_same_bytes_in_fish() {
+    assert_same_output("escape", &[
+        r#"printf '%s|' $'a\nb\tc\rd'"#,
+        r#"printf '%s|' $'\a\b\e\E\f\v'"#,
+        r#"printf '%s|' $'back\\slash' $'it\'s' $'\"quoted\"' $'what\?'"#,
+        r#"printf '%s|' $'\x41\x7e' $'\x9z' $'\101\60' $'\7z'"#,
+        r#"printf '%s|' $'\q'"#,
+    ]);
+}
+
+#[test]
+fn glob_patterns_cut_the_same_text_in_fish() {
+    assert_same_output("pattern", &[
+        r#"x=abcd; echo "${x#?}" "${x%?}""#,
+        r#"x=abcd; echo "${x%[c-e]}" "${x#[!b]}" "${x#[^b]}" "${x%[a-c]}""#,
+        r#"x=abcd1; echo "${x#[[:alpha:]]}" "${x%[[:digit:]]}""#,
+        r#"x='a*b*c'; echo "${x%%\**}" "${x#*\*}""#,
+        r#"x='a]b'; echo "${x#a[]]}""#,
+    ]);
+}
+
+#[test]
+fn malformed_patterns_are_refused_with_the_reason() {
+    use sh::pattern::regexp;
+    for (pattern, reason) in [
+        ("a\\", "\\ at end of pattern"),
+        ("[", "[ was not matched with a closing ]"),
+        ("[!", "[ was not matched with a closing ]"),
+        ("[]", "[ was not matched with a closing ]"),
+        ("[ab", "[ was not matched with a closing ]"),
+        ("[z-a]", "invalid range: z-a"),
+        ("[[.x.]]", "collating features not available"),
+        ("[[:nothing:]]", "invalid character class: \"nothing\""),
+    ] {
+        assert_eq!(regexp(pattern, false).unwrap_err(), reason, "{pattern}");
+    }
+}
+
+/// `%` cuts the shortest ending. A lazy `.*?` before `$` is not enough: a match starts as far left as it can.
+#[test]
+fn a_single_percent_cuts_the_shortest_ending() {
+    assert_same_output("shortest", &[
+        r#"x=file.tar.gz; echo "${x%.*}" "${x%%.*}" "${x#*.}" "${x##*.}""#,
+        r#"x='a*b*c'; echo "${x%\**}""#,
+        r#"x=/usr/local/bin; echo "${x%/*}" "${x%/*/*}""#,
+        r#"x=no-dot; echo "${x%.*}""#,
+        r#"x=.hidden; echo "[${x%.*}]""#,
+        // over two lines; joined, because fish hands the lines of (…) on as separate words
+        r#"x=$'one.a\ntwo.b.c'; echo "${x%.*}" | tr '\n' ' '"#,
+    ]);
+}

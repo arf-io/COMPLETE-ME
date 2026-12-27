@@ -401,6 +401,10 @@ pub fn gather_at(name: &str, path: &Path, quick: bool, run_help: bool) -> Option
     if !safe_name(name) {
         return None;
     }
+    // A spec says it all, so the tool itself is never started, not even for its help.
+    if let Some(tool) = crate::specs::lookup(name) {
+        return Some(tool);
+    }
     let path = path.to_path_buf();
     let path_s = path.to_string_lossy().into_owned();
     let started = Instant::now();

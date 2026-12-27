@@ -91,7 +91,22 @@ _cm_wrapper() {
 # A completer that runs before the usual ones. It adds its own groups (regex, find, ssh,
 # clipboard, history) and returns 1 so the normal completion still runs, unless the slot is one
 # only complete-me understands (a regex pattern, ssh -o values, find values), where it returns 0.
+typeset -g _cm_next_paths= _cm_next_attached=
+
+# For a tool with forms the extras hold the whole answer, except files and folders: those are
+# zsh's own to list, in the slot that _complete_me_extras found.
+_complete_me_next_paths() {
+    local ret=1
+    [[ -z $_cm_next_attached ]] || compset -P "${(b)_cm_next_attached}"
+    case $_cm_next_paths in
+        files) _files && ret=0 ;;
+        dirs) _files -/ && ret=0 ;;
+    esac
+    return ret
+}
+
 _complete_me_extras() {
+    _cm_next_paths= _cm_next_attached=
     [[ $compstate[context] == command ]] || return 1
     (( CURRENT > 1 )) || return 1
     local -a flags=(--shell zsh --editor-input) rows
@@ -109,9 +124,16 @@ _complete_me_extras() {
         in_word=1
         mode=${mode%-in-word}
     fi
-    local -A label=(regex 'regex building blocks' pred 'log predicate' find 'find' ssh 'ssh options' live 'live values' clip 'from the clipboard'
+    [[ $mode == (files|dirs) ]] && _cm_next_paths=$mode
+    for row in ${rows[2,-1]}; do
+        case $row in
+            attached$'\t'*) _cm_next_attached=${${row#*$'\t'}%$'\t'} ;;
+            hint$'\t'*) compadd -x "${${${row#*$'\t'}%$'\t'}//\%/%%}" ;;
+        esac
+    done
+    local -A label=(next 'what can come next' regex 'regex building blocks' pred 'log predicate' find 'find' ssh 'ssh options' live 'live values' clip 'from the clipboard'
         hist 'used here before' histopt 'given to this option before')
-    local -a groups=(regex pred find ssh live clip histopt hist)
+    local -a groups=(regex pred find ssh live clip histopt hist next)
     local added=0
     for g in $groups; do
         local -a ws=() ds=()
@@ -130,7 +152,7 @@ _complete_me_extras() {
         (( $#ws )) || continue
         # history keeps its most-recent-first order (-V); regex and find words arrive quoted (-Q)
         local -a opts=(-U -l -X "%B${label[$g]}%b" -d ds)
-        if [[ $g == hist* ]]; then opts+=(-V "cm-$g"); else opts+=(-J "cm-$g"); fi
+        if [[ $g == hist* || $g == next ]]; then opts+=(-V "cm-$g"); else opts+=(-J "cm-$g"); fi
         [[ ( $g == regex || $g == pred || $g == find ) && -z $compstate[quote] ]] && opts+=(-Q)
         if (( in_word )); then
             opts+=(-S '')
@@ -141,6 +163,9 @@ _complete_me_extras() {
         fi
         compadd "${opts[@]}" -a ws && added=1
     done
+    [[ -n $_cm_next_paths ]] && return 1
+    # A slot that can only be named: no other completer may fill it with files.
+    [[ ${rows[2]-} == hint$'\t'* ]] && return 0
     [[ $mode == block || ( $mode == replace && $added == 1 ) ]] && return 0
     return 1
 }
