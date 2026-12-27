@@ -1,0 +1,42 @@
+# Read from libfido2 1.17.0: the manual page and the program's own reading of its switches.
+tool: fido2-cred
+read-from: libfido2 1.17.0
+about: Make a FIDO2 credential, or check one
+switches-first: true
+action-first: true
+values:
+  device: {live: fido2-devices, about: "path of the security key, as fido2-token -L prints it"}
+  type:
+    kind: choice
+    choices: {es256: ECDSA on P-256 with SHA-256 (the default), es384: ECDSA on P-384 with SHA-384, rs256: 2048-bit RSA with SHA-256, eddsa: EdDSA on Curve25519}
+  attestation: {kind: choice, choices: {"1": managed by the maker, "2": managed by the platform}}
+  protection: {kind: choice, choices: {"1": PIN or fingerprint optional, "2": optional when the credential id is given, "3": always required}}
+  toggle:
+    kind: choice
+    choices: {uv=true: ask for user verification, uv=false: no user verification, pin=true: ask for the PIN, pin=false: do not ask for the PIN}
+  input-file: {kind: file}
+  output-file: {kind: file}
+switches:
+  -M: Make a new credential on a security key
+  -V: Check a credential that was made before
+  -a: Ask for enterprise attestation
+  -b: Ask for the key of the credential's large blob too
+  -d: Print debugging output
+  -i: "Read the parameters from this file, not from the terminal"
+  -o: "Write the result to this file, not to the terminal"
+  -q: "Stay quiet, and fail if a PIN is needed"
+  -r: Keep the credential on the key (a passkey)
+  -t: Turn an option on or off
+  -u: Make an older U2F credential
+  -w: The first input line is client data that is not hashed yet
+forms:
+  - about: Make a credential
+    needs: [-M]
+    allows: [-i input-file, -o output-file, -r, -v, -t toggle..., -c protection, -h, -b, -a attestation, -q, -u, -w, -d]
+    operands: [device, "[type]"]
+    says: {-v: Ask for user verification, -h: Turn the hmac-secret extension on, -c: How well the key protects the credential}
+  - about: Check a credential
+    needs: [-V]
+    allows: [-i input-file, -o output-file, -v, -c protection, -h, -d]
+    operands: ["[type]"]
+    says: {-v: Check that the user was verified, -h: Check that hmac-secret was signed, -c: Check this protection level}

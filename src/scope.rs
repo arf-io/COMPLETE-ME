@@ -53,6 +53,7 @@ const EXECUTION_OVERRIDES: &[&str] = &[
 /// Providers whose candidates do not depend on the user that runs the command.
 const IDENTITY_NEUTRAL: &[&str] = &[
     "log", "dd", "hexdump", "tcpdump", "tshark", "wireshark", "ip", "route", "nmap", "zfs", "zpool", "launchctl",
+    "fido2-token", "fido2-cred", "fido2-assert",
 ];
 
 impl Scope {

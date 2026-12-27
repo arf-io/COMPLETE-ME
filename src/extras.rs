@@ -399,6 +399,8 @@ pub fn history_optvals(history: &[String], cmd: &str, flag: &str, cur: &str) -> 
 pub struct Out {
     pub replace: bool,
     block_native: bool,
+    /// "files" or "dirs": nothing but those fits here, and the shell lists them itself.
+    paths: Option<&'static str>,
     pub rows: Vec<(&'static str, String, String)>,
 }
 
@@ -406,12 +408,59 @@ fn starts(rows: Vec<(String, String)>, cur: &str) -> Vec<(String, String)> {
     rows.into_iter().filter(|(v, _)| v.starts_with(cur)).collect()
 }
 
+/// The answer for a tool whose forms are known. Nothing else is asked: a file name or an old
+/// argument from another slot would be a wrong suggestion. "hint" and "attached" rows are for
+/// the shell, not candidates.
+pub(crate) fn next_out(tool: &crate::model::Command, line: &Line, history: &[String], follow: bool) -> Out {
+    let mut next = crate::forms::next(tool, &line.words[1..], &line.cur, follow);
+    let mut out = Out { replace: true, block_native: false, paths: next.paths, rows: vec![] };
+    let live = crate::live::listed(&tool.name, &next.live, &line.cur[next.attached.len()..], &line.scope);
+    if !live.is_empty() {
+        next.wants.retain(|w| w.live.is_none());
+    }
+    if let Some(hint) = next.hint() {
+        out.rows.push(("hint", hint, String::new()));
+    }
+    if !next.attached.is_empty() {
+        out.rows.push(("attached", next.attached.clone(), String::new()));
+    }
+    let typed = &line.cur[next.attached.len()..];
+    // What was given to this very slot before comes first, then switches.
+    let old = crate::forms::history(tool, history, &next.wants, typed);
+    out.rows.extend(old.into_iter().map(|(v, d)| ("hist", format!("{}{v}", next.attached), d)));
+    out.rows.extend(live.into_iter().map(|(v, d)| ("next", format!("{}{v}", next.attached), d)));
+    out.rows.extend(next.rows.into_iter().map(|(v, d)| ("next", v, d)));
+    out
+}
+
+/// `complete-me _next`: the same answer for fish, which hands over its history lines.
+pub fn run_next(args: &[String]) -> i32 {
+    use std::io::Read;
+    let a = Args::parse(args, &["--tool"]);
+    let mut input = std::io::stdin().lock();
+    let Some((left, _)) = crate::util::editor_input(&mut input) else { return 2 };
+    let mut old = String::new();
+    let _ = input.take(4_000_000).read_to_string(&mut old);
+    let line = split_line(&left);
+    let Some(first) = line.words.first() else { return 0 };
+    let name = a.value("--tool").unwrap_or_else(|| basename(first).to_string());
+    let Some(tool) = crate::specs::lookup(&name) else { return 0 };
+    let history: Vec<String> = old.lines().map(String::from).collect();
+    let out = next_out(&tool, &line, &history, crate::forms::switches_follow());
+    let attached = out.rows.iter().find(|r| r.0 == "attached").map(|r| r.1.as_str()).unwrap_or_default();
+    println!("{}\t{}", out.paths.unwrap_or("words"), attached.chars().count());
+    for (_, v, d) in out.rows.iter().filter(|r| matches!(r.0, "hist" | "next") && !r.1.contains(['\t', '\n', '\r'])) {
+        println!("{v}\t{d}");
+    }
+    0
+}
+
 pub fn compute(line: &Line, history: &[String], want_clip: bool) -> Out {
     compute_with_right(line, "", history, want_clip)
 }
 
 fn compute_with_right(line: &Line, right: &str, history: &[String], want_clip: bool) -> Out {
-    let mut out = Out { replace: false, block_native: false, rows: vec![] };
+    let mut out = Out { replace: false, block_native: false, paths: None, rows: vec![] };
     let words = &line.words;
     let cur = line.cur.as_str();
     let Some(first) = words.first() else { return out };
@@ -423,6 +472,10 @@ fn compute_with_right(line: &Line, right: &str, history: &[String], want_clip: b
     if crate::live::restore_password_slot(words, cur) {
         out.block_native = true;
         return out;
+    }
+
+    if let Some(tool) = crate::specs::lookup(cmd) {
+        return next_out(&tool, line, history, crate::forms::switches_follow());
     }
 
     if cmd == "cm-recipe" || (cmd == "complete-me" && words.get(1).is_some_and(|word| word == "recipe")) {
@@ -585,7 +638,7 @@ fn bash_replacement(raw: &str, g: &str, v: &str, breaks: &str, token: Option<&cr
     // A log predicate grows clause by clause inside one quote: never close it.
     let more_to_type = token.is_some() || b.ends_with(['/', '=']) || (g == "live" && b.ends_with(':')) || g == "pred";
     // Bash history expansion can rewrite an exclamation point inside double quotes.
-    if open == Some('"') && b.contains('!') && g == "live" { return None; }
+    if open == Some('"') && b.contains('!') && matches!(g, "live" | "next") { return None; }
     Some(match open {
         Some('\'') => format!("{}{}", b.replace('\'', "'\\''"), if more_to_type { "" } else { "'" }),
         Some(_) => format!("{}{}", dq_escape(b), if more_to_type { "" } else { "\"" }),
@@ -599,7 +652,7 @@ fn bash_replacement(raw: &str, g: &str, v: &str, breaks: &str, token: Option<&cr
                 format!("'{}", b.replace('\'', "'\\''"))
             } else if token.is_none() && cut == 0 && matches!(g, "regex" | "find") {
                 v.to_string()
-            } else if matches!(g, "ssh" | "live") {
+            } else if matches!(g, "ssh" | "live" | "next") {
                 // Keep the typed prefix visible to Readline, including ~ in ssh paths.
                 // Escape the replacement fragment, including spaces in names.
                 let mut escaped = String::new();
@@ -689,12 +742,16 @@ pub fn run(args: &[String]) -> i32 {
     let has_tail = token.right_len > 0;
     // The header carries the word under the cursor as typed. For bash, rows are already rewritten
     // to replace exactly what readline replaces (see bash_word).
-    let mode = if out.block_native { "block" } else if out.replace { "replace" } else { "add" };
+    let mode = if let Some(paths) = out.paths { paths } else if out.block_native { "block" } else if out.replace { "replace" } else { "add" };
     let raw = if crate::live::restore_password_slot(&line.words, &line.cur) { "" } else { &line.raw };
     let mut s = format!("{mode}{}\t{raw}\n", if has_tail { "-in-word" } else { "" });
     let bash = a.value("--shell").as_deref() == Some("bash");
     let breaks = a.value("--breaks").unwrap_or_else(|| "\"'><=;|&(:".to_string());
     for (g, v, d) in out.rows {
+        if matches!(g, "hint" | "attached") {
+            s.push_str(&format!("{g}\t{v}\t\n"));
+            continue;
+        }
         let v = if g == "live" && has_tail { token.with_mount_tail(&v).into_owned() } else { v };
         let v = if bash {
             let Some(v) = bash_replacement(&line.raw, g, &v, &breaks, has_tail.then_some(&token)) else { continue };

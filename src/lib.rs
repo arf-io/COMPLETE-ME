@@ -1,6 +1,8 @@
 //! COMPLETE-ME: tab completion for everything.
 pub mod util;
 pub mod model;
+pub mod forms;
+pub mod specs;
 pub mod parse;
 pub mod mdoc;
 pub mod scriptscan;

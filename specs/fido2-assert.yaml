@@ -1,0 +1,39 @@
+# Read from libfido2 1.17.0: the manual page and the program's own reading of its switches.
+tool: fido2-assert
+read-from: libfido2 1.17.0
+about: Sign with a FIDO2 credential, or check a signature
+switches-first: true
+action-first: true
+values:
+  device: {live: fido2-devices, about: "path of the security key, as fido2-token -L prints it"}
+  key-file: {name: public key file, kind: file}
+  type:
+    kind: choice
+    choices: {es256: ECDSA on P-256 with SHA-256 (the default), es384: ECDSA on P-384 with SHA-384, rs256: 2048-bit RSA with SHA-256, eddsa: EdDSA on Curve25519}
+  toggle:
+    kind: choice
+    choices: {up=true: ask for a touch, up=false: no touch, uv=true: ask for user verification, uv=false: no user verification, pin=true: ask for the PIN, pin=false: do not ask for the PIN}
+  input-file: {kind: file}
+  output-file: {kind: file}
+switches:
+  -G: Get a signed assertion from a security key
+  -V: Check an assertion with a public key
+  -b: Ask for the key of the credential's large blob too
+  -d: Print debugging output
+  -i: "Read the parameters from this file, not from the terminal"
+  -o: "Write the result to this file, not to the terminal"
+  -r: Use a credential kept on the key (a passkey)
+  -t: Turn an option on or off
+  -u: Use the older U2F protocol
+  -w: The first input line is client data that is not hashed yet
+forms:
+  - about: Get an assertion
+    needs: [-G]
+    allows: [-i input-file, -o output-file, -r, -p, -v, -t toggle..., -h, -b, -u, -w, -d]
+    operands: [device]
+    says: {-p: Ask for a touch, -v: Ask for the PIN and user verification, -h: Turn the hmac-secret extension on}
+  - about: Check an assertion
+    needs: [-V]
+    allows: [-i input-file, -p, -v, -h, -d]
+    operands: [key-file, "[type]"]
+    says: {-p: Check that the key was touched, -v: Check that the user was verified, -h: Check that hmac-secret was signed}

@@ -135,3 +135,51 @@ pub(super) fn candidates(
     };
     affix(rows, &current[..offset], "")
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn values(rows: Rows) -> Vec<String> {
+        rows.into_iter().map(|(value, _)| value).collect()
+    }
+
+    // None of these may ask Docker or Podman: the tool named here does not exist.
+    const TOOL: &str = "no-such-container-tool";
+
+    #[test]
+    fn mount_offers_the_fields_that_are_still_missing() {
+        assert_eq!(values(mount(TOOL, &[], "")), ["type=", "source=", "target=", "readonly"]);
+        assert_eq!(values(mount(TOOL, &[], "type=bind,source=/srv,")),
+            ["type=bind,source=/srv,target=", "type=bind,source=/srv,readonly"]);
+        assert_eq!(values(mount(TOOL, &[], "target=/app,type=")),
+            ["target=/app,type=bind", "target=/app,type=volume", "target=/app,type=tmpfs"]);
+    }
+
+    #[test]
+    fn mount_names_no_volume_where_a_path_belongs() {
+        for value in ["type=bind,source=da", "type=volume,source=./da", "source=~/da", "src=/da", "type=volume,target=da"] {
+            assert!(mount(TOOL, &[], value).is_empty(), "{value}");
+        }
+    }
+
+    #[test]
+    fn filters_offer_the_keys_of_their_own_list() {
+        assert_eq!(values(filter(TOOL, &[], "image", "ls", "")), ["reference=", "before=", "since="]);
+        assert_eq!(values(filter("podman", &[], "pod", "ps", "")), ["name="]);
+        assert_eq!(values(filter("docker", &[], "service", "ls", "")), ["name="]);
+        // Podman has no services and Docker has no pods.
+        assert!(filter("podman", &[], "service", "ls", "").is_empty());
+        assert!(filter("docker", &[], "pod", "ps", "").is_empty());
+        // An unknown key and a path have no names to offer.
+        assert!(filter(TOOL, &[], "network", "ls", "colour=r").is_empty());
+        assert!(filter(TOOL, &[], "network", "ls", "name=a/b").is_empty());
+    }
+
+    #[test]
+    fn restart_without_a_container_offers_every_policy() {
+        assert_eq!(values(restart("podman", &[], None)), ["no", "always", "on-failure", "unless-stopped"]);
+        // A name that could be read as an option is never handed to Docker.
+        assert_eq!(values(restart("docker", &[], Some("--all"))), ["no", "always", "on-failure", "unless-stopped"]);
+    }
+}

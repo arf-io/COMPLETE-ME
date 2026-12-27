@@ -24,7 +24,7 @@ Press Tab where you see the marker.
 | `tmux a -t work:<Tab>` | A window in the `work` session |
 | `docker compose logs <Tab>` | A service from the selected Compose project |
 | `ssh -oIdentityFile=~/.ssh/<Tab> dev@example.com` | An identity-file path while preserving the destination |
-| `scp dev@example.com:~/<Tab>` | A file in your remote home, kept as `~/…` (fish: its own scp completion drops `~` paths) |
+| `scp dev@example.com:~/<Tab>` | A file in your remote home, kept as `~/…` (fish: its own scp completion drops `~` paths; not yet on fish 4.0) |
 | `git config set --global user.email <Tab>` | Your current Git email value, ready to edit |
 | `proxmox lab --node pve02 qmrestore vault:<Tab>` | A VM archive on a configured cluster node |
 | `aws s3 cp s3://example-bucket/logs/<Tab> ./download` | An object key or prefix in the chosen AWS scope |
@@ -196,7 +196,7 @@ Tab uses the token at the cursor. It can extend either token below or fill in a 
 an existing filename or keyword while keeping the following text in place.
 
 ```text
-ssh -oPub<Tab> -oIdentityFile=~/.ssh/<Tab> user@ssh.com
+ssh -oPub<Tab> -oIdentityFile=~/.ssh/<Tab> user@example.com
 ```
 
 ### Bash typed into fish

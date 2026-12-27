@@ -12,6 +12,10 @@ struct Env {
     path: String,
 }
 
+/// fish before 4.1 has no search path without its configuration; give it back its own completions.
+const FISH_OWN_COMPLETIONS: &str =
+    r#"set -q fish_complete_path[1]; or test -z "$__fish_data_dir"; or set -g fish_complete_path $__fish_data_dir/completions"#;
+
 impl Env {
     fn new(tag: &str) -> Env {
         let tmp = std::env::temp_dir().join(format!("cm-e2e-{tag}-{}", std::process::id()));
@@ -63,7 +67,7 @@ impl Env {
     }
     fn fish_with_env(&self, line: &str, clip: Option<&str>, env: &[(&str, &str)]) -> Vec<(String, String)> {
         let rt = Path::new(env!("CARGO_MANIFEST_DIR")).join("shell/fish/complete_me.fish");
-        let script = format!("set -g fish_history fish; source {}; function cargo-like; end; complete -C {}", rt.display(), fq(line));
+        let script = format!("set -g fish_history fish; {FISH_OWN_COMPLETIONS}; source {}; function cargo-like; end; complete -C {}", rt.display(), fq(line));
         let mut c = self.cmd("fish");
         c.args(["--no-config", "-c", &script]).envs(env.iter().copied());
         if let Some(t) = clip {
@@ -141,18 +145,22 @@ fn fish_scp_keeps_its_own_completions() {
     assert!(e.fish("scp cm-local-f").contains(&"cm-local-file.txt".to_string()), "local paths");
     let rt = Path::new(env!("CARGO_MANIFEST_DIR")).join("shell/fish/complete_me.fish");
     let script = format!(
-        "source {}; complete -C 'scp -' >/dev/null; complete -c scp | string match -q '*__complete_me_scp_remote_ls*'; and echo patched; \
+        "{FISH_OWN_COMPLETIONS}; source {}; complete -C 'scp -' >/dev/null; complete -c scp | string match -q '*__complete_me_scp_remote_ls*'; and echo patched; \
          functions -q __scp_remote_target; and echo native",
         rt.display()
     );
     let out = e.cmd("fish").args(["--no-config", "-c", &script]).output().unwrap();
     assert_eq!(String::from_utf8_lossy(&out.stderr), "");
-    assert_eq!(String::from_utf8_lossy(&out.stdout), "patched\nnative\n");
+    // fish before 4.1 keeps the file on disk, with a listing step of another shape: it is loaded unchanged.
+    let builtin = "status get-file completions/scp.fish 2>/dev/null; or cat $__fish_data_dir/completions/scp.fish";
+    let builtin = e.cmd("fish").args(["--no-config", "-c", builtin]).output().unwrap();
+    let builtin = String::from_utf8_lossy(&builtin.stdout).to_string();
+    assert!(builtin.contains("__scp_remote_target"), "fish's own scp.fish was not found");
+    let known = builtin.contains("        if $__fish_scp_sftp\n");
+    assert_eq!(String::from_utf8_lossy(&out.stdout), if known { "patched\nnative\n" } else { "native\n" });
 
     // A user's own scp.fish wins over fish's, and may hold the listing block inside a function
     // of its own. The patch must not reach past it and delete the next function.
-    let builtin = e.cmd("fish").args(["--no-config", "-c", "status get-file completions/scp.fish"]).output().unwrap();
-    let builtin = String::from_utf8_lossy(&builtin.stdout).to_string();
     let (Some(start), Some(helper_at)) = (builtin.find("        if $__fish_scp_sftp\n"), builtin.find("function __fish_no_scp_remote_specified")) else {
         eprintln!("fish's scp.fish has another shape; decoy check skipped");
         return;
@@ -415,12 +423,47 @@ fn bash_and_zsh_snippets_are_valid_shell() {
 impl Env {
     fn executable(&self, name: &str, script: &str) {
         let path = self.tmp.join("bin").join(name);
-        std::fs::write(&path, format!("#!/bin/sh\n{script}\n")).unwrap();
-        std::fs::set_permissions(path, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        std::fs::write(&path, format!("#!/bin/sh\n[ \"$1\" = --fixture-warm-up ] && exit 0\n{script}\n")).unwrap();
+        std::fs::set_permissions(&path, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        // macOS checks a new script on its first run, which can cost a good part of a
+        // live lookup's 350 ms. Pay that here rather than inside the lookup.
+        let _ = Command::new(&path).arg("--fixture-warm-up").status();
+    }
+
+    /// Runs `complete-me live ARGS`. Its lookups give up after 350 ms, which a busy
+    /// machine can exceed. A run without what `done` looks for is asked why, and is
+    /// repeated only if a lookup timed out or the same query has just answered.
+    fn settled(&self, setup: &dyn Fn(&mut Command), args: &[&str], done: impl Fn(&str) -> bool) -> std::process::Output {
+        let run = |explain: bool| {
+            let mut command = self.cmd("complete-me");
+            setup(&mut command);
+            command.arg("live");
+            if explain {
+                command.args(["--explain", "--json"]);
+            }
+            command.args(args).output().unwrap()
+        };
+        let mut output = run(false);
+        for _ in 0..3 {
+            if !output.status.success() || done(&String::from_utf8_lossy(&output.stdout)) {
+                break;
+            }
+            let why = run(true);
+            let report: serde_json::Value = serde_json::from_slice(&why.stdout).unwrap_or_default();
+            let timed_out = report["sources"].as_array().is_some_and(|sources| sources.iter().any(|source| source["status"] == "timeout"));
+            // Shown by the test runner only when the test fails.
+            eprintln!("live {args:?} missed what was expected: {report}");
+            if !timed_out && report["status"] != "matches" {
+                break;
+            }
+            output = run(false);
+        }
+        output
     }
 
     fn live(&self, current: &str, words: &[&str]) -> String {
-        let result = self.cmd("complete-me").args(["live", "--current", current, "--"]).args(words).output().unwrap();
+        let args: Vec<&str> = ["--current", current, "--"].into_iter().chain(words.iter().copied()).collect();
+        let result = self.settled(&|_| {}, &args, |rows| !rows.is_empty());
         assert!(result.status.success());
         assert!(result.stderr.is_empty());
         String::from_utf8(result.stdout).unwrap()
@@ -680,9 +723,9 @@ fn tabs_inside_ssh_commands_preserve_following_arguments() {
     let ssh_dir = e.tmp.join(".ssh");
     std::fs::create_dir(&ssh_dir).unwrap();
     std::fs::write(ssh_dir.join("identity key"), "").unwrap();
-    let host = " user@ssh.com";
+    let host = " user@example.com";
     for (left, right, expected) in [
-        ("ssh -oPubkeyAuth", " -oIdentityFile= user@ssh.com", "ssh -oPubkeyAuthentication"),
+        ("ssh -oPubkeyAuth", " -oIdentityFile= user@example.com", "ssh -oPubkeyAuthentication"),
         ("ssh -oIdentityFile=", host, "ssh -oIdentityFile="),
         ("ssh -oIdentityFile=~/.ssh/", host, "ssh -oIdentityFile="),
     ] {
@@ -932,8 +975,10 @@ fn git_config_completes_current_values_in_the_selected_scope() {
     std::fs::write(e.tmp.join("selected config"), "[user]\n\temail = file-fixture@example.invalid\n").unwrap();
 
     let live = |line: &str| {
-        let output = e.cmd("complete-me").env("HOME", &e.tmp).env_remove("GIT_CONFIG").env_remove("GIT_CONFIG_GLOBAL").env("GIT_CONFIG_NOSYSTEM", "1")
-            .args(["live", "--line", line]).output().unwrap();
+        let isolated = |command: &mut Command| {
+            command.env("HOME", &e.tmp).env_remove("GIT_CONFIG").env_remove("GIT_CONFIG_GLOBAL").env("GIT_CONFIG_NOSYSTEM", "1");
+        };
+        let output = e.settled(&isolated, &["--line", line], |rows| !rows.is_empty());
         assert!(output.status.success(), "{line}");
         String::from_utf8(output.stdout).unwrap()
     };
@@ -1096,7 +1141,8 @@ fn container_selectors_and_management_targets_use_read_only_queries() {
         ("podman --connection lab secret inspect ke", "key-fixture\tPodman secret"),
         ("podman machine ssh vm", "vm-fixture\tPodman machine"),
     ] {
-        let output = e.cmd("complete-me").env_remove("COMPLETE_ME_NO_REMOTE").args(["live", "--line", line]).output().unwrap();
+        let remote = |command: &mut Command| { command.env_remove("COMPLETE_ME_NO_REMOTE"); };
+        let output = e.settled(&remote, &["--line", line], |rows| rows.contains(expected));
         let output = String::from_utf8(output.stdout).unwrap();
         assert!(output.contains(expected), "{line}: {output:?}");
     }
@@ -1402,7 +1448,7 @@ case "$*" in
       100 running '' dns-prod 105 stopped backup archive 110 running '' backup
     ;;
   'config 100')
-    printf '%s\n' 'net0: name=eth0,bridge=vmbr0,ip=192.0.2.100/24,ip6=fd00::100/64' \
+    printf '%s\n' 'net0: name=eth0,bridge=vmbr0,ip=192.0.2.100/24,ip6=2001:db8::100/64' \
       'net1: name=eth1,ip=dhcp,ip6=fe80::100/64' 'description: ip=198.51.100.27'
     ;;
   'listsnapshot 100') printf '%s\n' '`-> pre-upgrade' ' `-> current' ;;
@@ -1443,9 +1489,9 @@ printf '%s\n' '[{"node":"pve2","status":"online"}]'
     assert!(e.live("fast:", &["pvesm", "path"]).contains("fast:vm-410-disk-0\traw · images"));
     assert!(e.live("fas", &["pvesm", "list", "--vmid", "410"]).contains("fast\t"));
     assert!(e.live("fast:", &["pvesm", "list"]).is_empty());
-    for (line, address) in [("pct enter 100", "192.0.2.100, fd00::100"), ("qm terminal 41", "198.51.100.41")] {
-        let result = e.cmd("complete-me").args(["live", "--line", line])
-            .env("COMPLETE_ME_PROXMOX_IP", "1").output().unwrap();
+    for (line, address) in [("pct enter 100", "192.0.2.100, 2001:db8::100"), ("qm terminal 41", "198.51.100.41")] {
+        let with_address = |command: &mut Command| { command.env("COMPLETE_ME_PROXMOX_IP", "1"); };
+        let result = e.settled(&with_address, &["--line", line], |rows| rows.trim_end().ends_with(address));
         assert!(result.status.success());
         let output = String::from_utf8(result.stdout).unwrap();
         assert!(output.trim_end().ends_with(address), "{output:?}");
@@ -2209,6 +2255,10 @@ fn wrappers_and_separators_reach_the_wrapped_command_on_the_first_tab() {
     }
     let e = Env::new("wrappers");
     e.executable("wrapdemo", "case \"$1\" in\n  alpha) echo a ;;\n  beta) echo b ;;\nesac");
+    // fish knows how sudo wraps a command only where a sudo exists; a bare container has none.
+    if !have("sudo") {
+        e.executable("sudo", "exit 1");
+    }
     let gen = e.tmp.join("cache/complete-me");
     let fresh = || {
         for file in ["fish/wrapdemo.fish", "bash/wrapdemo", "zsh/wrapdemo.zsh", "json/wrapdemo.json"] {
@@ -2306,6 +2356,53 @@ fn generated_file_options_complete_link_names_and_linked_directories() {
     }
 }
 
+/// While it completes, zsh takes an open quote out of the line, and a pattern with a space in it
+/// used to reach COMPLETE-ME as two words.
+#[test]
+fn zsh_completes_a_quoted_word_with_spaces_in_it() {
+    if !have("zsh") {
+        return;
+    }
+    let e = Env::new("zsh-quoted");
+    for (line, expected) in [("grep 'foo ", "foo .*"), ("grep -E \"foo b", "foo b.*")] {
+        let got = e.zsh(line, None);
+        assert!(got.iter().any(|(g, w)| g == "cm-regex" && w == expected), "{line}: {got:?}");
+    }
+}
+
+/// Tab goes on behind the first word of a quoted predicate, shows only the next piece, and keeps
+/// what stands before it. The quote stays open for the next Tab.
+#[cfg(target_os = "macos")]
+#[test]
+fn zsh_builds_a_log_predicate_clause_by_clause() {
+    if !have("zsh") {
+        return;
+    }
+    let e = Env::new("zsh-predicate");
+    let rt = Path::new(env!("CARGO_MANIFEST_DIR")).join("shell/zsh/complete_me.zsh");
+    let edited = |left: &str, right: &str| {
+        let out = e.cmd("zsh").args(["-f", &harness("zsh_capture.zsh"), rt.to_str().unwrap(), left, right])
+            .env("CM_TEST_BUFFER", "1").env("COMPLETE_ME_CLIPBOARD", "").output().unwrap();
+        let text = String::from_utf8_lossy(&out.stdout).into_owned();
+        text.lines().filter_map(|l| l.strip_prefix("BUFFER\t")).next_back().unwrap_or_else(|| panic!("{left}: {text}")).to_string()
+    };
+    let got = e.zsh("log show --predicate 'process ", None);
+    assert!(got.contains(&("cm-pred".into(), "== ".into())) && !got.iter().any(|(_, w)| w.contains("process")), "{got:?}");
+    let clause = r#"subsystem == "com.example.app" AND "#;
+    for (left, right, expected) in [
+        ("log show --predicate 'subs".to_string(), "", "log show --predicate 'subsystem ".to_string()),
+        (format!("log show --predicate '{clause}cat"), "", format!("log show --predicate '{clause}category ")),
+        (format!("log show --predicate '{clause}(cat"), "", format!("log show --predicate '{clause}(category ")),
+        (format!("log show --predicate \"{}cat", clause.replace('"', "\\\"")), "", format!("log show --predicate \"{}category ", clause.replace('"', "\\\""))),
+        (format!("log show --predicate '{clause}cat"), "' --last 5m", format!("log show --predicate '{clause}category ' --last 5m")),
+    ] {
+        assert_eq!(edited(&left, right).trim_end(), expected.trim_end(), "{left}");
+    }
+    // Nothing fits: the line stays as it is.
+    let line = format!("log show --predicate '{clause}zzzz");
+    assert_eq!(edited(&line, ""), line);
+}
+
 #[cfg(target_os = "macos")]
 #[test]
 fn apple_command_completions_reach_each_shell() {
@@ -2326,4 +2423,20 @@ fn apple_command_completions_reach_each_shell() {
             assert!(values.iter().any(|v| v == expected), "{shell}: {line}: {values:?}");
         }
     }
+}
+
+/// The first answer may be empty on a busy machine. `settled` asks why, finds that the same query
+/// has answered by now, and asks once more instead of failing the test.
+#[test]
+fn a_lookup_that_answers_on_the_second_try_is_asked_again() {
+    let e = Env::new("settled");
+    e.executable("podman", r#"
+        [ -e answered-before ] || { : > answered-before; exit 0; }
+        printf '%s\n' 'vm-fixture|true'
+    "#);
+    let there = |command: &mut Command| { command.current_dir(&e.tmp); };
+    let args = ["--line", "podman machine ssh vm"];
+    let output = e.settled(&there, &args, |rows| rows.contains("vm-fixture"));
+    assert!(e.tmp.join("answered-before").exists(), "the first lookup never ran");
+    assert!(String::from_utf8_lossy(&output.stdout).contains("vm-fixture"), "{output:?}");
 }
