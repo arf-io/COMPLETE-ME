@@ -38,7 +38,7 @@ jobs:
           } > target/verification/provenance.txt
           RUSTC="$(rustup which --toolchain nightly-2026-11-21 rustc)" \
           RUSTDOC="$(rustup which --toolchain nightly-2026-11-21 rustdoc)" \
-          rustup run nightly-2026-11-21 cargo llvm-cov --locked --branch \
+          rustup run nightly-2026-11-21 cargo llvm-cov --locked --branch --no-fail-fast \
             --ignore-filename-regex '(^|/)(rustlib|tests)/' --json --output-path target/verification/coverage.json
           python3 tools/coverage_report.py target/verification/coverage.json \
             --min-lines 79.5 --min-branches 60.5 > target/verification/coverage.md

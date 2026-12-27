@@ -1,0 +1,188 @@
+# Read from libfido2 1.17.0: the manual page, and where it disagrees with itself, the program's
+# own reading of its switches.
+tool: fido2-token
+read-from: libfido2 1.17.0
+about: Look after a FIDO2 security key
+switches-first: true
+values:
+  device: {live: fido2-devices, about: "path of the security key, as fido2-token -L prints it"}
+  credential: {name: credential id, about: base64}
+  template: {name: fingerprint id, about: "base64, as -L -e prints it"}
+  site: {name: relying party, about: "the site's id, such as example.com"}
+  sites: {name: relying parties, about: "site ids, separated by commas"}
+  user: {name: user id, about: base64}
+  user-name: {name: user name}
+  display-name: {}
+  finger-name: {name: fingerprint name}
+  length: {name: PIN length, kind: number}
+  key-file: {kind: file, about: "file with the blob's key, base64"}
+  blob-file: {kind: file}
+  token-file: {kind: file, about: file for the read-only PIN token}
+switches:
+  -L: List the security keys, or what is stored on one
+  -I: Show what a key can do, or one passkey on it
+  -S: "Set the PIN, or change a setting, a name or a blob"
+  -C: Change the PIN; asks for the old and the new one
+  -G: Copy a blob or a read-only token from the key to a file
+  -D: "DELETES a passkey, blob or fingerprint, or turns always-verify off"
+  -R: WIPES the key - every passkey and the PIN - and does not ask first
+  -V: Show the version
+  -d: Print debugging output
+  -b: Work on a large blob
+  -c: Work on passkeys
+  -e: Work on fingerprints
+  -u: The always-verify setting
+  -i: Which passkey or fingerprint
+  -k: "Key file, site or user, depending on the action"
+  -n: "Site or name, depending on the action"
+  -t: File for the read-only PIN token
+forms:
+  - about: List the security keys
+    needs: [-L]
+    allows: [-d]
+    operands: []
+  - about: List the large blobs on a key
+    needs: [-L, -b]
+    allows: [-d]
+    operands: [device]
+    says: {-b: List the large blobs; may ask for the PIN}
+  - about: List the fingerprints on a key
+    needs: [-L, -e]
+    allows: [-d]
+    operands: [device]
+    says: {-e: List the enrolled fingerprints; asks for the PIN}
+  - about: List the sites with a passkey on the key
+    needs: [-L, -r]
+    allows: [-d]
+    operands: [device]
+    says: {-r: List the sites with a passkey here; asks for the PIN}
+  - about: List the passkeys of one site
+    needs: [-L, -k site]
+    allows: [-d]
+    operands: [device]
+    says: {-k: List the passkeys of one site; asks for the PIN}
+  - about: Show what a key can do
+    needs: [-I]
+    allows: [-d, -t token-file]
+    operands: [device]
+    says: {-t: Read encrypted device details with this saved token}
+  - about: Count the passkeys and the room left
+    needs: [-I, -c]
+    allows: [-d]
+    operands: [device]
+    says: {-c: Count the passkeys and the room left; asks for the PIN}
+  - about: Show one passkey and its public key
+    needs: [-I, -k site, -i credential]
+    allows: [-d]
+    operands: [device]
+    says: {-k: The site of the passkey to show, -i: The passkey to show; asks for the PIN}
+  - about: Set the first PIN
+    needs: [-S]
+    allows: [-d]
+    operands: [device]
+  - about: Turn enterprise attestation on
+    needs: [-S, -a]
+    allows: [-d]
+    operands: [device]
+    says: {-a: Turn enterprise attestation on}
+  - about: Enrol a new fingerprint
+    needs: [-S, -e]
+    allows: [-d]
+    operands: [device]
+    says: {-e: "Enrol a fingerprint, or rename one with -i and -n; asks for the PIN"}
+  - about: Rename a fingerprint
+    needs: [-S, -e, -i template, -n finger-name]
+    allows: [-d]
+    operands: [device]
+    says: {-e: "Enrol a fingerprint, or rename one with -i and -n; asks for the PIN", -i: The fingerprint to rename, -n: Its new name}
+  - about: Require a new PIN before the next use
+    needs: [-S, -f]
+    allows: [-d]
+    operands: [device]
+    says: {-f: Force a PIN change before the next use; asks for the PIN}
+  - about: Set the shortest PIN allowed
+    needs: [-S, -l length]
+    allows: [-d]
+    operands: [device]
+    says: {-l: Set the shortest PIN allowed; asks for the PIN}
+  - about: Let sites read the shortest PIN length
+    needs: [-S, -m sites]
+    allows: [-d]
+    operands: [device]
+    says: {-m: Sites that may read the shortest PIN length; asks for the PIN}
+  - about: Always ask for PIN or fingerprint
+    needs: [-S, -u]
+    allows: [-d]
+    operands: [device]
+    says: {-u: Always ask for PIN or fingerprint}
+  - about: Store a blob, encrypted with a key file
+    needs: [-S, -b, -k key-file]
+    allows: [-d]
+    operands: [blob-file, device]
+    says: {-b: Store a file as a large blob; may ask for the PIN, -k: File with the key that encrypts the blob}
+  - about: Store a blob for a site
+    needs: [-S, -b, -n site]
+    allows: [-i credential, -d]
+    operands: [blob-file, device]
+    says: {-b: Store a file as a large blob; may ask for the PIN, -n: The site the blob belongs to, -i: "The passkey, when the site has several"}
+  - about: Rename a passkey's user
+    needs: [-S, -c, -i credential, -k user, -n user-name]
+    allows: [-p display-name, -d]
+    operands: [device]
+    says: {-c: Change the names shown with a passkey; may ask for the PIN, -i: The passkey to change, -k: The user it belongs to, -n: The new user name, -p: The new display name}
+  - about: Change only the display name of a passkey's user
+    needs: [-S, -c, -i credential, -k user, -p display-name]
+    allows: [-d]
+    operands: [device]
+    says: {-c: Change the names shown with a passkey; may ask for the PIN, -i: The passkey to change, -k: The user it belongs to, -p: The new display name}
+  - about: Change the PIN
+    needs: [-C]
+    allows: [-d]
+    operands: [device]
+  - about: Save a blob, decrypted with a key file
+    needs: [-G, -b, -k key-file]
+    allows: [-d]
+    operands: [blob-file, device]
+    says: {-b: Save a large blob to a file, -k: File with the key that decrypts the blob}
+  - about: Save a site's blob
+    needs: [-G, -b, -n site]
+    allows: [-i credential, -d]
+    operands: [blob-file, device]
+    says: {-b: Save a large blob to a file, -n: The site the blob belongs to; asks for the PIN, -i: "The passkey, when the site has several"}
+  - about: Save a read-only PIN token
+    needs: [-G, -t token-file]
+    allows: [-d]
+    operands: [device]
+    says: {-t: Save a token that can list passkeys without the PIN; keep it safe}
+  - about: DELETE a passkey
+    needs: [-D, -i credential]
+    allows: [-d]
+    operands: [device]
+    says: {-i: DELETES this passkey; asks for the PIN}
+  - about: DELETE a blob by its key file
+    needs: [-D, -b, -k key-file]
+    allows: [-d]
+    operands: [device]
+    says: {-b: DELETES a large blob; may ask for the PIN, -k: File with the key of the blob to delete}
+  - about: DELETE a site's blob
+    needs: [-D, -b, -n site]
+    allows: [-i credential, -d]
+    operands: [device]
+    says: {-b: DELETES a large blob; may ask for the PIN, -n: The site whose blob is deleted, -i: "The passkey, when the site has several"}
+  - about: DELETE a fingerprint
+    needs: [-D, -e, -i template]
+    allows: [-d]
+    operands: [device]
+    says: {-e: DELETES a fingerprint; asks for the PIN, -i: The fingerprint to delete}
+  - about: Stop asking for PIN or fingerprint every time
+    needs: [-D, -u]
+    allows: [-d]
+    operands: [device]
+    says: {-u: Turn always-verify off}
+  - about: WIPE the key without asking
+    needs: [-R]
+    allows: [-d]
+    operands: [device]
+  - about: Show the version
+    needs: [-V]
+    operands: []

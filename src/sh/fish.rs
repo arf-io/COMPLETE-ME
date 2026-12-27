@@ -618,7 +618,12 @@ impl<'a> Translator<'a> {
                 let user_end = rest.find('/').unwrap_or(rest.len());
                 if rest[..user_end].chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') {
                     self.str(&format!("~{}", &rest[..user_end]));
-                    let tail = &rest[user_end..];
+                    let mut tail = &rest[user_end..];
+                    // fish before 4.1 does not expand ~'/x', only ~/'x'.
+                    if let Some(below) = tail.strip_prefix('/') {
+                        self.str("/");
+                        tail = below;
+                    }
                     if !tail.is_empty() {
                         self.escaped(&unescape(tail));
                     }
@@ -1045,10 +1050,18 @@ impl<'a> Translator<'a> {
                     let Ok(expr) = pattern::regexp(&pat, small) else { return unsupported("this ${x#pattern}") };
                     let expr = expr.trim_start_matches("(?s)").to_string();
                     let dot = if is_path && (suffix && expr.ends_with(':') || !suffix && expr.starts_with(':')) { "\\.?" } else { "" };
-                    let expr = if suffix { format!("({expr}{dot})$") } else { format!("^({dot}{expr})") };
+                    // A match starts as far left as it can, so `.*?` before `$` would still cut the longest
+                    // ending: a greedy group in front keeps everything up to the shortest one.
+                    let (expr, with) = if op == "%" && expr.contains(".*?") {
+                        (format!("(?s)^(.*)(?:{expr}{dot})$"), "'$1'")
+                    } else if suffix {
+                        (format!("({expr}{dot})$"), "''")
+                    } else {
+                        (format!("^({dot}{expr})"), "''")
+                    };
                     self.str("(string replace -r ");
                     self.escaped(&expr);
-                    self.str(&format!(" '' \"${param}\")"));
+                    self.str(&format!(" {with} \"${param}\")"));
                 }
                 // EXT: case conversion
                 "^^" => self.str(&format!("(string upper -- \"${param}\")")),

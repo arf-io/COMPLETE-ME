@@ -182,6 +182,11 @@ pub fn run_captured(argv: &[String], timeout: Duration, env: Option<&[(String, S
     capture(argv, timeout, env, &[], true, None).0
 }
 
+/// `run_captured`, with how the program ended.
+pub(crate) fn run_captured_status(argv: &[String], timeout: Duration) -> (String, QueryStatus) {
+    capture(argv, timeout, None, &[], true, None)
+}
+
 /// Capture stdout from a fixed read-only query. Failed queries have no candidates.
 pub fn query_stdout(argv: &[String], timeout: Duration) -> String {
     query_result(argv, timeout).0

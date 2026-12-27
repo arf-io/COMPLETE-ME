@@ -18,6 +18,7 @@ mod containers;
 mod coverage;
 mod devices;
 mod eslogger;
+mod fido2;
 mod git;
 mod git_config;
 pub(crate) mod kube;
@@ -398,6 +399,25 @@ pub(crate) fn scoped_candidates_with_right(words: &[String], current: &str, scop
     rows
 }
 
+/// The lists a spec file can name for a value. A spec names a list and never a command.
+pub(crate) const LISTS: &[&str] = &["fido2-devices"];
+
+pub(crate) fn listed(tool: &str, lists: &[String], current: &str, scope: &Scope) -> Rows {
+    if let Some(reason) = scope.blocker(tool) {
+        record(|| serde_json::json!({"source": tool, "status": "scope-blocked", "reason": reason}));
+        return vec![];
+    }
+    let previous = ACTIVE_SCOPE.replace(scope.clone());
+    let rows = from_lists(lists, current);
+    ACTIVE_SCOPE.replace(previous);
+    rows
+}
+
+fn from_lists(lists: &[String], current: &str) -> Rows {
+    let rows = if lists.iter().any(|list| list == "fido2-devices") { fido2::devices() } else { vec![] };
+    rows.into_iter().filter(|(value, _)| value.starts_with(current)).map(|(v, d)| (v, crate::render::clean_desc(&d))).collect()
+}
+
 pub(crate) fn has_provider(tool: &str) -> bool {
     agents::known(tool) || matches!(
         tool,
@@ -462,6 +482,10 @@ fn dispatch(words: &[String], current: &str, right: &str, fish: bool) -> Rows {
         "gh" => projects::github(rest, current),
         "just" | "task" => projects::tasks(tool, rest, current),
         "log" if cfg!(target_os = "macos") => macos_log::candidates(words, current),
+        _ if !agents::known(tool) && crate::specs::lookup(tool).is_some() => {
+            let lists = crate::specs::lookup(tool).map(|spec| crate::forms::next(&spec, rest, current, false).live);
+            from_lists(&lists.unwrap_or_default(), current)
+        }
         _ => {
             let rows = agents::candidates(tool, rest, current);
             if rows.is_empty() && !agents::known(tool) {

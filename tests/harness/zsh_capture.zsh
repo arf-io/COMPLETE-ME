@@ -1,6 +1,7 @@
 # Print what zsh would offer: zsh_capture.zsh RUNTIME 'left of cursor' ['right of cursor']
 # Runs an interactive zsh in a pty with the runtime loaded, overrides compadd to print matches
-# (group<TAB>match), presses TAB, and collects the output. The markers are split with '' so the
+# (group<TAB>match), presses TAB, and collects the output. With text right of the cursor, or with
+# CM_TEST_BUFFER=1, the edited line follows as "BUFFER<TAB>line". The markers are split with '' so the
 # terminal's echo of the command never looks like its output.
 zmodload zsh/zpty || exit 2
 rt=$1 left=$2 right=${3-}
@@ -22,7 +23,7 @@ zpty -w z 'function __cm_test_tab {
     BUFFER="$__cm_test_left$__cm_test_right"
     CURSOR=${#__cm_test_left}
     zle expand-or-complete
-    [[ -z "$__cm_test_right" ]] || printf "\n@@BUF%s\t%s\n" FER "$BUFFER"
+    [[ -z "$__cm_test_right$CM_TEST_BUFFER" ]] || printf "\n@@BUF%s\t%s\n" FER "$BUFFER"
     print -r -- @@DO"NE"
     BUFFER=""
     zle redisplay
