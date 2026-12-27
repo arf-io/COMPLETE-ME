@@ -382,3 +382,27 @@ fn the_shortcuts_complete_like_the_long_form() {
         }
     }
 }
+
+#[test]
+fn coverage_answers_for_every_tool_it_offers() {
+    let home = Home::new("providers-named");
+    let json = |tool: &str| -> serde_json::Value {
+        let out = home.me(&["live", "--coverage", "--json", tool]);
+        assert!(out.status.success(), "{tool}: {}", String::from_utf8_lossy(&out.stderr));
+        serde_json::from_slice(&out.stdout).unwrap()
+    };
+    assert_eq!(json("tmux")["slots"][0]["tool"], "tmux");
+    assert_eq!(json("qm")["slots"][0]["tool"], "proxmox");
+    assert_eq!(json("codex")["slots"][0]["tool"], "agents");
+    let unknown = home.me(&["live", "--coverage", "keybox-2"]);
+    assert_eq!(unknown.status.code(), Some(2));
+    let told = String::from_utf8(unknown.stderr).unwrap();
+    let names: Vec<&str> = told.lines().last().unwrap().split(' ').skip(1).collect();
+    assert!(names.len() > 40, "{names:?}");
+    for name in names {
+        assert_ne!(json(name)["slots"], serde_json::json!([]), "{name}");
+    }
+    for shell in shells() {
+        assert_eq!(home.tab(shell, "complete-me live --coverage journ", &|_| {}), ["journalctl"], "{shell}");
+    }
+}

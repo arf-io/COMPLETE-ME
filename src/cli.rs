@@ -5,37 +5,94 @@ pub const USAGE: &str = "complete-me — completions for everything, safely
 
 usage: complete-me <command> [args]
 
+Completions
   gen CMD…            generate completions (--force --quick --quiet)
   gen --all-on-path   every command on PATH; --all-executables adds system dirs and app bundles
   show CMD            print what complete-me understands (--json --quick)
-  forget CMD…         delete generated completions
   list                list commands with generated completions
+  forget CMD…         delete generated completions
+  specs               list the spec files that say how a tool may be called, yours included
+
+When Tab is not right
+  doctor              inspect Tab binding, cache and live lookup (--command CMD, --line LINE, --json)
+
+Understand a line
   explain -- LINE…    explain a command line: find expressions, regexes, flags
   regex …             explain | complete | build | flavor
   find …              explain | values | operators
-  ssh-options         ssh -oKey=Value candidates (--current X)
-  alias / func        aliases and functions that keep their completions
-  live -- WORDS       live candidates for supported commands (--current TOKEN)
-  live --explain      report the selected source and lookup outcome (--line LINE, --json)
-  live --coverage     list runtime slot families and limits ([PROVIDER], --json)
-  specs               list the spec files that say how a tool may be called, yours included
-  doctor              inspect Tab binding, cache and live lookup (--command CMD, --line LINE, --json)
-  env …               diff FILE|- | apply [--yes] FILE|- | undo (apply and undo in fish)
   path why COMMAND    explain which command PATH resolves and list alternatives
-  proxmox HOST …      run pct, qm, pvesm, zfs or zpool on a configured SSH node
-  cloud …             list Lambda Cloud instances or DreamHost DNS names
-  kube CONTEXT NS …   run kubectl with a selected context and namespace
-  zfs-path DATASET    resolve a mounted local dataset and optional relative path
-  log-predicate       guided macOS log predicate builder (fzf; alt-P in the shells)
   calc [--receipt] 'EXPRESSION'   evaluate arithmetic; --receipt numbers each step of a chain
   bytes FILE          show local file landmarks and byte offsets
+  log-predicate       guided macOS log predicate builder (fzf; alt-P in the shells)
+
+Your own shortcuts and settings
+  alias / func        aliases and functions that keep their completions
   recipe …            list | show NAME | expand NAME [VALUE…]
   snippets …          list | phrasebook | fish-abbrs | pick
   bash2fish [CODE]    translate bash to fish with a safety check
-  extras --shell S -- LINE   bash/zsh: live values, regex, find, ssh, clipboard and history
+  env …               diff FILE|- | apply [--yes] FILE|- | undo (apply and undo in fish)
+
+Live values
+  live -- WORDS       live candidates for supported commands (--current TOKEN)
+  live --explain      report the selected source and lookup outcome (--line LINE, --json)
+  live --coverage     list runtime slot families and limits ([PROVIDER], --json)
+  ssh-options         ssh -oKey=Value candidates (--current X)
   clip git|url|path|dir      the clipboard, if it fits that slot
+  extras --shell S -- LINE   bash/zsh: live values, regex, find, ssh, clipboard and history
+
+Other machines
+  proxmox HOST …      run pct, qm, pvesm, zfs or zpool on a configured SSH node
+  kube CONTEXT NS …   run kubectl with a selected context and namespace
+  cloud …             list Lambda Cloud instances or DreamHost DNS names
+  zfs-path DATASET    resolve a mounted local dataset and optional relative path
+
   --version
 ";
+
+/// The commands of USAGE. `alias / func` stands for two.
+fn commands() -> Vec<&'static str> {
+    let mut found: Vec<&str> = vec![];
+    for line in USAGE.lines().filter_map(|line| line.strip_prefix("  ")).filter(|line| !line.starts_with(['-', ' '])) {
+        let mut words = line.split(' ');
+        found.extend(words.next());
+        if words.next() == Some("/") {
+            found.extend(words.next());
+        }
+    }
+    found.dedup();
+    found
+}
+
+/// How many letters are wrong, missing, too many or in the wrong order.
+fn slips(typed: &str, meant: &str) -> usize {
+    let (a, b): (Vec<char>, Vec<char>) = (typed.chars().collect(), meant.chars().collect());
+    let mut rows = vec![(0..=b.len()).collect::<Vec<usize>>()];
+    for i in 1..=a.len() {
+        let mut row = vec![i];
+        for j in 1..=b.len() {
+            let mut least = (rows[i - 1][j] + 1).min(row[j - 1] + 1).min(rows[i - 1][j - 1] + usize::from(a[i - 1] != b[j - 1]));
+            if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
+                least = least.min(rows[i - 2][j - 2] + 1);
+            }
+            row.push(least);
+        }
+        rows.push(row);
+    }
+    rows[a.len()][b.len()]
+}
+
+/// The command that TYPED was meant to be: the only one that begins so, or the nearest with one slip for each three letters.
+fn meant(typed: &str) -> Option<&'static str> {
+    if typed.chars().count() < 2 || typed.chars().count() > 20 {
+        return None;
+    }
+    let all = commands();
+    let mut begun = all.iter().filter(|name| name.starts_with(typed));
+    if let (Some(name), None) = (begun.next(), begun.next()) {
+        return Some(name);
+    }
+    all.into_iter().map(|name| (slips(typed, name), name)).filter(|(slips, name)| *slips <= (name.len() / 3).max(1)).min().map(|(_, name)| name)
+}
 
 pub fn main(args: &[String]) -> i32 {
     let Some(sub) = args.first() else {
@@ -90,7 +147,11 @@ pub fn main(args: &[String]) -> i32 {
         "log-predicate" => live::log_builder::build(rest),
         "clip" => extras::run_clip(rest),
         other => {
-            eprintln!("complete-me: unknown command {other:?}\n\n{USAGE}");
+            eprintln!("complete-me: unknown command {other:?}");
+            if let Some(name) = meant(other) {
+                eprintln!("Did you mean `complete-me {name}`?");
+            }
+            eprintln!("complete-me --help lists every command.");
             2
         }
     }
@@ -330,4 +391,19 @@ pub fn cmd_explain(args: &[String]) -> i32 {
         }
     }
     0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_near_miss_names_its_neighbour_and_a_far_one_none() {
+        for (typed, name) in [("lst", "list"), ("lsit", "list"), ("docter", "doctor"), ("snip", "snippets"), ("snippet", "snippets"), ("fucn", "func")] {
+            assert_eq!(meant(typed), Some(name), "{typed}");
+        }
+        for typed in ["", "x", "instal", "uninstall", "wibble", "\u{e9}\u{e9}\u{e9}\u{e9}", &"list".repeat(500)] {
+            assert_eq!(meant(typed), None, "{typed}");
+        }
+    }
 }

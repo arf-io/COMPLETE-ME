@@ -166,7 +166,8 @@ fn doctor_standalone_inspects_disk_and_live_state() {
     assert_eq!(json["live"]["sources"][0]["status"], "success");
     assert!(!f.cache().exists(), "doctor should inspect cache without creating it");
     let human = f.check(&["doctor", "--shell", "fish", "--line", "systemctl status demo"], 0);
-    assert!(human.contains("Live lookup   matches") && human.contains("help-fallback"));
+    assert!(human.contains("Live lookup   matches") && human.contains("no sandbox"));
+    assert!(human.contains("the files only") && !human.contains("unknown"), "{human}");
 
     let out = f
         .command()
@@ -304,5 +305,51 @@ fn the_installer_generates_ahead_only_when_asked() {
     assert!(said.contains("gen --all-on-path"), "{said}");
     for more in [&["--generate", "some"][..], &["--generate"]] {
         assert_eq!(install(more).0, Some(2), "{more:?}");
+    }
+}
+
+/// The shell's own part tells the doctor how Tab is bound. When it does not, that is the finding.
+#[test]
+fn doctor_says_that_the_shells_part_did_not_answer_and_what_to_do() {
+    let f = Fixture::new();
+    let ask = |shell: &str, args: &[&str]| {
+        let out = f.command().env("SHELL", format!("/bin/{shell}")).arg("doctor").args(args).output().unwrap();
+        (out.status.code(), String::from_utf8(out.stdout).unwrap())
+    };
+    let (code, said) = ask("zsh", &[]);
+    assert_eq!(code, Some(1), "{said}");
+    assert!(said.contains("part for zsh did not answer") && said.contains(".zshrc has no line") && said.contains("install.sh"), "{said}");
+    assert!(!said.contains("unknown") && !said.contains("configured"), "{said}");
+    // A line that is switched off is no line.
+    let line = "[ -f '/x/shell/zsh/complete_me.zsh' ] && source '/x/shell/zsh/complete_me.zsh'  # complete-me";
+    std::fs::write(f.dir.join(".zshrc"), format!("# {line}\n")).unwrap();
+    assert!(ask("zsh", &[]).1.contains("has no line"));
+    std::fs::write(f.dir.join(".zshrc"), format!("alias a=b\n{line}\n")).unwrap();
+    let (code, said) = ask("zsh", &[]);
+    assert_eq!(code, Some(1));
+    assert!(said.contains("Open a new terminal") && said.contains(&format!("    {line}\n")), "{said}");
+    std::fs::create_dir_all(f.dir.join("config/fish/conf.d")).unwrap();
+    std::fs::write(f.dir.join("config/fish/conf.d/complete_me.fish"), "test -f /x/complete_me.fish; and source /x/complete_me.fish\n").unwrap();
+    assert!(ask("fish", &[]).1.contains("    source "));
+    assert!(ask("tcsh", &[]).1.contains("fish, Bash and zsh"));
+    // What the shell's part sends is reported as before.
+    let (code, said) = ask("zsh", &["--shell=zsh", "--binding=complete-me", "--handler=loader"]);
+    assert_eq!(code, Some(0));
+    assert!(said.contains("Tab binding   complete-me") && said.contains("Shell handler loader") && !said.contains("did not answer"), "{said}");
+    let json: serde_json::Value = serde_json::from_str(&ask("zsh", &["--json"]).1).unwrap();
+    assert_eq!(json["binding"], "unknown");
+    assert!(json["advice"].as_str().unwrap().contains("did not answer"));
+}
+
+#[test]
+fn a_mistyped_command_gets_a_short_answer() {
+    let f = Fixture::new();
+    for (typed, meant) in [("docter", Some("`complete-me doctor`")), ("wibble", None)] {
+        let out = f.run(&[typed]);
+        assert_eq!(out.status.code(), Some(2));
+        let said = String::from_utf8(out.stderr).unwrap();
+        assert!(said.lines().count() <= 3 && said.contains(typed) && said.contains("--help"), "{said}");
+        assert_eq!(said.contains("Did you mean"), meant.is_some(), "{said}");
+        assert!(meant.is_none_or(|name| said.contains(name)), "{said}");
     }
 }

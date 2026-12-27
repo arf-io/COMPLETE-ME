@@ -68,6 +68,30 @@ catalog! {
     "fido2-token", "Security keys", "fido2-token -I ", "The plain fido2-token -L, which asks for no PIN";
     "fido2-cred", "Security keys", "fido2-cred -M ", "The plain fido2-token -L, which asks for no PIN";
     "fido2-assert", "Security keys", "fido2-assert -G ", "The plain fido2-token -L, which asks for no PIN";
+    "tmux", "Commands and aliases", "tmux att", "Installed tmux command list";
+    "tmux", "Sessions, windows, panes and clients", "tmux attach -t ", "Selected tmux server";
+    "log", "Predicate fields, operators and values", "log show --predicate ", "Installed log manual, running processes and a local catalog of names";
+    "log", "Processes", "log stream --process ", "Running processes and a local catalog of names";
+    "gh", "Pull request numbers", "gh pr view ", "GitHub API for the selected repository, cached for 20 seconds";
+    "gh", "Issue numbers", "gh issue view ", "GitHub API for the selected repository, cached for 20 seconds";
+    "just", "Recipes", "just ", "The selected justfile";
+    "task", "Public tasks and aliases", "task ", "The selected Taskfile";
+    "npm", "Scripts", "npm run ", "The project's package.json";
+    "pnpm", "Scripts", "pnpm run ", "The project's package.json";
+    "yarn", "Scripts", "yarn run ", "The project's package.json";
+    "bun", "Scripts", "bun run ", "The project's package.json";
+    "brew", "Installed formulae and casks", "brew upgrade ", "Local Homebrew inventory";
+    "systemctl", "Units", "systemctl status ", "Selected systemd manager";
+    "journalctl", "Units", "journalctl -u ", "Selected systemd manager";
+    "zerotier-cli", "Joined network IDs", "zerotier-cli leave ", "The local ZeroTier node";
+    "dd", "Devices, partition starts and sector sizes", "dd if=/dev/", "lsblk, on Linux";
+    "hexdump", "Landmarks in the named file", "hexdump -C -s ", "The first 1 MiB of the file to the right of the cursor";
+    "tcpdump", "Local interfaces", "tcpdump -i ", "The interfaces of this machine";
+    "tshark", "Local interfaces, capture and display filter terms", "tshark -i ", "The interfaces of this machine and a fixed list of terms";
+    "wireshark", "Local interfaces, capture and display filter terms", "wireshark -i ", "The interfaces of this machine and a fixed list of terms";
+    "ip", "Local interfaces and route tables", "ip link show dev ", "The interfaces of this machine and the standard tables";
+    "route", "Local interfaces", "route add dev ", "The interfaces of this machine";
+    "nmap", "Output and information flags", "nmap -o", "A fixed list";
     "agents", "CLI commands and options", "codex exec ", "Bundled agent grammar and local agents.json";
     "agents", "Local session IDs and configured model names", "codex resume ", "Local session metadata and agents.json";
 }
@@ -88,11 +112,41 @@ const LIMITS: &[(&str, &str, &str)] = &[
     ("agents", "Account-side models and remote agent sessions", "local-catalog-and-indexes"),
 ];
 
+/// The row name for TOOL: several tools share the rows of their family.
+fn family(tool: &str) -> &str {
+    match tool {
+        "pct" | "qm" | "pvesm" | "vzdump" | "qmrestore" => "proxmox",
+        "zpool" | "zfs-path" => "zfs",
+        "kubectl" => "kube",
+        "docker-compose" => "docker",
+        "cm-cloud" | "vultr-cli" | "hf" | "huggingface-cli" => "cloud",
+        _ if super::agents::known(tool) => "agents",
+        _ => tool,
+    }
+}
+
+/// What `--coverage` takes, in the order of the table.
+pub(super) fn names() -> Vec<String> {
+    let mut found: Vec<String> = vec![];
+    for name in SLOTS.iter().map(|slot| slot.tool).chain(super::PROVIDERS.iter().copied()) {
+        if !found.iter().any(|known| known == name) {
+            found.push(name.into());
+        }
+    }
+    found
+}
+
 pub(super) fn run(args: &[String], structured: bool) -> i32 {
     let tool = match args {
         [] => None,
-        [tool] if SLOTS.iter().any(|slot| slot.tool == tool) || crate::specs::lookup(tool).is_some() => Some(tool.as_str()),
-        _ => { eprintln!("usage: complete-me live --coverage [--json] [git|docker|podman|proxmox|zfs|kube|aws|cloud|agents|eslogger|fido2-token|fido2-cred|fido2-assert]"); return 2; }
+        // A tool with a spec has no family: its forms are listed by its own name.
+        [tool] if crate::specs::lookup(tool).is_some() => Some(tool.as_str()),
+        [tool] if SLOTS.iter().any(|slot| slot.tool == family(tool)) => Some(family(tool)),
+        _ => {
+            eprintln!("usage: complete-me live --coverage [--json] [PROVIDER]
+providers: {}", names().join(" "));
+            return 2;
+        }
     };
     let slots = SLOTS.iter().filter(|slot| tool.is_none_or(|tool| slot.tool == tool));
     let limits = LIMITS.iter().filter(|(name, _, _)| tool.is_none_or(|tool| *name == tool));
@@ -130,4 +184,23 @@ pub(super) fn run(args: &[String], structured: bool) -> i32 {
         }
     }
     0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_provider_is_in_the_table() {
+        let missing: Vec<_> = super::super::PROVIDERS.iter().filter(|tool| !SLOTS.iter().any(|slot| slot.tool == family(tool))).collect();
+        assert!(missing.is_empty(), "no row: {missing:?}");
+    }
+
+    #[test]
+    fn every_example_is_for_a_tool_with_a_provider() {
+        for slot in SLOTS {
+            let tool = slot.example.split(' ').next().unwrap();
+            assert!(super::super::has_provider(tool) || tool == "complete-me" || crate::specs::lookup(tool).is_some(), "{}", slot.example);
+        }
+    }
 }

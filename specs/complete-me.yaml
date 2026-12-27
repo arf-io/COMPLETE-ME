@@ -18,7 +18,7 @@ values:
   expression: {about: "arithmetic, in quotes"}
   code: {about: "Bash code, in quotes"}
   file: {kind: file}
-  provider: {kind: choice, choices: {git: "", docker: "", podman: "", proxmox: "", zfs: "", kube: "", aws: "", cloud: "", agents: "", eslogger: "", fido2-token: "", fido2-cred: "", fido2-assert: ""}}
+  provider: {live: providers}
   slot: {kind: choice, choices: {git: a git address, url: an address, path: a path that exists, dir: a folder that exists}}
 switches:
   --version: Show the version

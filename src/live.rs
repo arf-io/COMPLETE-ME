@@ -400,7 +400,7 @@ pub(crate) fn scoped_candidates_with_right(words: &[String], current: &str, scop
 }
 
 /// The lists a spec file can name for a value. A spec names a list and never a command.
-pub(crate) const LISTS: &[&str] = &["fido2-devices", "commands", "generated-commands"];
+pub(crate) const LISTS: &[&str] = &["fido2-devices", "commands", "generated-commands", "providers"];
 
 pub(crate) fn listed(tool: &str, lists: &[String], current: &str, scope: &Scope) -> Rows {
     if let Some(reason) = scope.blocker(tool) {
@@ -419,35 +419,23 @@ fn from_lists(lists: &[String], current: &str) -> Rows {
         "fido2-devices" => fido2::devices(),
         "commands" => named(crate::bulk::collect(&crate::bulk::path_dirs(), &[], &[]).targets.into_iter().map(|t| t.name).collect()),
         "generated-commands" => named(crate::bulk::generated_names()),
+        "providers" => named(coverage::names()),
         _ => vec![],
     }).collect();
     rows.into_iter().filter(|(value, _)| value.starts_with(current)).map(|(v, d)| (v, crate::render::clean_desc(&d))).collect()
 }
 
+/// The tools that dispatch() has a provider for, without those of agents.rs. tests hold `--coverage` against it.
+pub(crate) const PROVIDERS: &[&str] = &[
+    "tmux", "docker", "podman", "zerotier-cli", "git", "kubectl", "kube", "aws", "vultr-cli", "hf",
+    "huggingface-cli", "cm-cloud", "systemctl", "journalctl", "npm", "pnpm", "yarn", "bun", "brew",
+    "docker-compose", "gh", "just", "task", "proxmox", "pct", "qm", "pvesm", "vzdump", "qmrestore",
+    "zfs", "zpool", "zfs-path", "dd", "hexdump", "tcpdump", "tshark", "wireshark", "ip", "route", "nmap",
+    "log", "eslogger",
+];
+
 pub(crate) fn has_provider(tool: &str) -> bool {
-    agents::known(tool) || matches!(
-        tool,
-        "tmux"
-            | "docker"
-            | "podman"
-            | "zerotier-cli"
-            | "git"
-            | "kubectl" | "kube" | "aws" | "vultr-cli" | "hf" | "huggingface-cli" | "cm-cloud"
-            | "systemctl"
-            | "journalctl"
-            | "npm"
-            | "pnpm"
-            | "yarn"
-            | "bun"
-            | "brew"
-            | "docker-compose"
-            | "gh"
-            | "just"
-            | "task"
-            | "proxmox" | "pct" | "qm" | "pvesm" | "vzdump" | "qmrestore" | "zfs" | "zpool" | "zfs-path"
-            | "dd" | "hexdump" | "tcpdump" | "tshark" | "wireshark" | "ip" | "route" | "nmap"
-            | "log" | "eslogger"
-    )
+    agents::known(tool) || PROVIDERS.contains(&tool)
 }
 
 fn dispatch(words: &[String], current: &str, right: &str, fish: bool) -> Rows {

@@ -117,7 +117,8 @@ forms:
 - **Values:** `kind` is `file`, `dir`, `choice`, `number` or `text` (the default). `name` replaces
   the key as the name shown.
 - **Live values:** `live: fido2-devices` lists the security keys plugged in, `commands` the commands on
-  PATH, and `generated-commands` those with generated completions. A spec can name a list that
+  PATH, `generated-commands` those with generated completions, and `providers` the names
+  that `live --coverage` takes. A spec can name a list that
   COMPLETE-ME has, never a command.
 - **Switches:** `-s|--shape` are two spellings, the word after them names a value, and `...` at the
   end means it can be repeated. `switches` describes a switch in general, `says` in one form.
@@ -498,6 +499,7 @@ credentials.
 complete-me live --coverage
 complete-me live --coverage --json podman
 complete-me live --coverage proxmox
+complete-me live --coverage qm            # a tool of a family shows the family
 complete-me live --explain --json --line 'docker run --mount=type=volume,source='
 ```
 
@@ -558,8 +560,10 @@ complete-me doctor --line 'tmux -L work a -t '
 Run `doctor` through the sourced fish, Bash, or zsh integration to see the live Tab binding and
 which handler the shell selected. The report shows whether the generated cache exists and whether
 its handler is loaded. With `--line`, it also runs a live lookup and reports its duration.
-Invoke `command complete-me doctor --shell fish` to inspect on-disk state directly. Direct
-invocation reports parent-shell binding information as unknown.
+If the integration does not answer, `doctor` says so, names the line that loads it or tells you to run
+the installer again, and ends with 1. `--json` has the same text as `advice`.
+Invoke `command complete-me doctor --shell fish` to inspect on-disk state directly; that ends with 0,
+and its JSON gives the binding and the handler as `unknown`.
 
 ## Manage fish functions and PATH
 

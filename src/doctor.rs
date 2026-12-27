@@ -37,6 +37,8 @@ pub(crate) fn run(args: &[String]) -> i32 {
         eprintln!("{HELP}");
         return 2;
     }
+    // The shell's part of complete-me calls with both. Without them it was not asked.
+    let asked = a.has("--binding") || a.has("--handler");
     let binding = status(a.value("--binding"), &["complete-me", "native", "custom", "unbound"]);
     let handler = status(
         a.value("--handler"),
@@ -62,7 +64,9 @@ pub(crate) fn run(args: &[String]) -> i32 {
     let live = line
         .as_ref()
         .map(|line| crate::live::diagnose(&line.words, &line.cur, &line.scope));
+    let advice = (!asked).then(|| not_asked(shell, explicit_shell.is_some()));
     let report = json!({
+        "advice": advice,
         "version": crate::VERSION, "shell": shell, "binding": binding, "handler": handler,
         "command": name, "cache": cache, "live": live,
         "help_sandbox": match probe::sandbox() {
@@ -76,7 +80,38 @@ pub(crate) fn run(args: &[String]) -> i32 {
     } else {
         summary(&report);
     }
-    0
+    // With --shell the question was about the files on disk, and that is answered.
+    i32::from(!asked && explicit_shell.is_none())
+}
+
+/// Where the installer puts the line that loads complete-me in SHELL.
+fn start_file(shell: &str) -> Option<std::path::PathBuf> {
+    match shell {
+        "fish" => Some(util::config_home().join("fish/conf.d/complete_me.fish")),
+        "bash" => Some(util::home().join(".bashrc")),
+        "zsh" => Some(util::home().join(".zshrc")),
+        _ => None,
+    }
+}
+
+/// What it means that the shell's part of complete-me did not answer, and what to do.
+fn not_asked(shell: &str, on_purpose: bool) -> String {
+    if on_purpose {
+        return format!("This looked at the files only. For Tab itself, run `complete-me doctor` in {shell}, without --shell.");
+    }
+    let Some(file) = start_file(shell) else {
+        return "This shell is none that complete-me has a part for: it knows fish, Bash and zsh.".into();
+    };
+    let marker = format!("/complete_me.{shell}");
+    let line = std::fs::read_to_string(&file).unwrap_or_default().lines().map(str::trim)
+        .find(|line| !line.starts_with('#') && line.contains(&marker)).map(String::from);
+    let cause = format!("complete-me's part for {shell} did not answer. If it is not loaded in this shell, Tab is not complete-me's here.");
+    let cure = match line {
+        Some(_) if shell == "fish" => format!("{} loads it. Open a new terminal, or run:\n    source {}", file.display(), util::fq(&file.to_string_lossy())),
+        Some(line) => format!("{} loads it. Open a new terminal, or run:\n    {line}", file.display()),
+        None => format!("{} has no line that loads it. Run the installer again: ./install.sh in the folder of complete-me.", file.display()),
+    };
+    format!("{cause}\n{cure}\n(The shell is taken from $SHELL. If you are in another one, or called complete-me with `command`, this says nothing of it.)")
 }
 
 fn status(value: Option<String>, accepted: &[&str]) -> String {
@@ -92,9 +127,15 @@ fn summary(report: &Value) {
         string(&report["version"]),
         string(&report["shell"])
     );
-    println!("Tab binding   {}", string(&report["binding"]));
-    println!("Shell handler {}", string(&report["handler"]));
-    println!("Help probe    {}", string(&report["help_sandbox"]));
+    if report["advice"].is_null() {
+        println!("Tab binding   {}", string(&report["binding"]));
+        println!("Shell handler {}", string(&report["handler"]));
+    }
+    println!("Help probe    {}", match report["help_sandbox"].as_str() {
+        Some("bubblewrap-configured") => "fenced in by bubblewrap: no network, and nothing of yours is written",
+        Some("seatbelt-configured") => "fenced in by sandbox-exec: no network, and nothing of yours is written",
+        _ => "no sandbox: many programs are not run at all, and scripts are only read",
+    });
     if let Some(cache) = report["cache"].as_object() {
         println!(
             "Cache         {} ({})",
@@ -131,5 +172,8 @@ fn summary(report: &Value) {
                 scope
             );
         }
+    }
+    if let Some(advice) = report["advice"].as_str() {
+        println!("\n{advice}");
     }
 }
