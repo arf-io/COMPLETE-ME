@@ -14,11 +14,12 @@
 #
 # Opt out of parts: COMPLETE_ME_NO_KEYS=1 (alt-keys), COMPLETE_ME_NO_ABBRS=1 (,snippets on space),
 # COMPLETE_ME_NO_HISTORY=1, COMPLETE_ME_NO_CLIPBOARD=1, COMPLETE_ME_NO_PREGEN=1. Set them before this file.
+# Unset, empty and 0 leave a part on. All settings: docs/settings.md.
 [[ $- == *i* ]] || [[ -n ${complete_me_force-} ]] || return 0
 command -v complete-me >/dev/null 2>&1 || return 0
 # bash 4.2+ (associative arrays, mapfile, compopt). macOS ships bash 3.2: `brew install bash`.
 if (( BASH_VERSINFO[0] < 4 || BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] < 2 )); then
-    [[ -z ${COMPLETE_ME_QUIET-} ]] && echo "complete-me: needs bash 4.2 or newer (this is $BASH_VERSION; on macOS: brew install bash)" >&2
+    [[ ${COMPLETE_ME_QUIET:-0} == 0 ]] && echo "complete-me: needs bash 4.2 or newer (this is $BASH_VERSION; on macOS: brew install bash)" >&2
     return 0
 fi
 
@@ -165,10 +166,10 @@ _cm_aug() {
     local left=${COMP_LINE:0:COMP_POINT} cur=${COMP_WORDS[COMP_CWORD]-} out recent=0
     local right=${COMP_LINE:COMP_POINT}
     local -a flags=(--shell bash --breaks "$COMP_WORDBREAKS" --editor-input)
-    [[ -n ${COMPLETE_ME_NO_CLIPBOARD-} ]] && flags+=(--no-clipboard)
+    [[ ${COMPLETE_ME_NO_CLIPBOARD:-0} != 0 ]] && flags+=(--no-clipboard)
     # History ranks arguments for commands complete-me knows (or nothing knows); a hand-written
     # completion like git's already knows better than history what fits.
-    if [[ -z ${COMPLETE_ME_NO_HISTORY-} && ( -z $orig || $orig == _complete_me_* || $orig == _comp_complete_minimal || $orig == _minimal ) ]]; then
+    if [[ ${COMPLETE_ME_NO_HISTORY:-0} == 0 && ( -z $orig || $orig == _complete_me_* || $orig == _comp_complete_minimal || $orig == _minimal ) ]]; then
         out=$({ printf '%s\0%s\0' "$left" "$right"; fc -lnr -500 2>/dev/null; } | command complete-me extras "${flags[@]}" --history 2>/dev/null)
     else
         out=$(printf '%s\0%s\0' "$left" "$right" | command complete-me extras "${flags[@]}" 2>/dev/null)
@@ -420,7 +421,7 @@ _cm_pregen_one() {
     done
     ( complete-me gen --quiet -- "$cmd" >/dev/null 2>&1 & )
 }
-if [[ -z ${COMPLETE_ME_NO_PREGEN-} && ${PROMPT_COMMAND-} != *_complete_me_pregen* ]]; then
+if [[ ${COMPLETE_ME_NO_PREGEN:-0} == 0 && ${PROMPT_COMMAND-} != *_complete_me_pregen* ]]; then
     if [[ $(declare -p PROMPT_COMMAND 2>/dev/null) == "declare -a"* ]]; then
         PROMPT_COMMAND+=(_complete_me_pregen)
     else
@@ -571,7 +572,7 @@ _cm_calc_run() {
 _complete_me_calc_enter() {
     local map=$1 line=$READLINE_LINE REPLY row name v
     local -a rows keep
-    if [[ -z ${COMPLETE_ME_NO_CALC-} && $line == *=* && $line != *$'\n'* ]] \
+    if [[ ${COMPLETE_ME_NO_CALC:-0} == 0 && $line == *=* && $line != *$'\n'* ]] \
         && [[ $line =~ ^[[:space:]]*[-+\(0-9.\$A-Za-z_] ]] \
         && ! [[ $line =~ ^[[:space:]]*[A-Za-z_][A-Za-z0-9_.-]*[[:space:]]+[A-Za-z_./~] ]] \
         && _cm_calc_run _calc-receipt "$line" "" && [[ -n $REPLY ]]; then
@@ -602,7 +603,7 @@ _complete_me_calc_enter() {
     _cm_calc_ckeys=() _cm_calc_cvals=()
     bind -m "$map" '"\e[27;6;13~": accept-line'
 }
-if [[ -z ${COMPLETE_ME_NO_CALC-} ]]; then
+if [[ ${COMPLETE_ME_NO_CALC:-0} == 0 ]]; then
     declare -gA _cm_calc_native
     for _cm_m in emacs vi-insert; do
         _cm_key=$(bind -m "$_cm_m" -p 2>/dev/null | grep -F '"\C-i": ')
@@ -634,7 +635,7 @@ if [[ -z ${COMPLETE_ME_NO_CALC-} ]]; then
     unset _cm_m _cm_key
 fi
 
-if [[ -z ${COMPLETE_ME_NO_KEYS-} ]]; then
+if [[ ${COMPLETE_ME_NO_KEYS:-0} == 0 ]]; then
     for _cm_m in emacs vi-insert; do
         bind -m $_cm_m -x '"\er": _complete_me_regex_builder' 2>/dev/null
         bind -m $_cm_m -x '"\ex": _complete_me_explain' 2>/dev/null
@@ -643,7 +644,7 @@ if [[ -z ${COMPLETE_ME_NO_KEYS-} ]]; then
         bind -m $_cm_m -x '"\eP": _complete_me_log_builder' 2>/dev/null
         bind -m $_cm_m -x '"\e\C-p": _complete_me_log_builder' 2>/dev/null
         # ,snippets on space only where space is a plain space: a magic-space binding is left alone
-        if [[ -z ${COMPLETE_ME_NO_ABBRS-} ]] && [[ $(bind -m $_cm_m -p 2>/dev/null | grep -F '" ":') != *magic-space* ]]; then
+        if [[ ${COMPLETE_ME_NO_ABBRS:-0} == 0 ]] && [[ $(bind -m $_cm_m -p 2>/dev/null | grep -F '" ":') != *magic-space* ]]; then
             bind -m $_cm_m -x '" ": _complete_me_space' 2>/dev/null
         fi
     done

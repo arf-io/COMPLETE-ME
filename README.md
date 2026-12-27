@@ -312,8 +312,8 @@ bash-to-fish phrasebook for the bits you never remember: `export X=1` is `set -g
 | **zsh** | Generated and live completions, candidate descriptions, snippets, and the regex and explanation tools. Uses installed zsh-autosuggestions and zsh-syntax-highlighting when available. |
 | **macOS** | Tested with fish, Bash and zsh. Help discovery reads scripts and runs `--help` on binaries that pass its deny list, inside `sandbox-exec`. |
 
-In bash and zsh, every piece can be switched off on its own: `COMPLETE_ME_NO_KEYS`, `_NO_ABBRS`,
-`_NO_HISTORY`, `_NO_CLIPBOARD`, `_NO_PREGEN`, `_NO_PLUGINS`.
+Every piece can be switched off on its own, in every shell: the clipboard, history, the alt-keys, the
+abbreviations and more. [All settings](docs/settings.md)
 
 ## Keys
 

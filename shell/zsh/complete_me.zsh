@@ -17,6 +17,7 @@
 # Commands that already have completions keep them; the extras are added alongside.
 # Opt out of parts: COMPLETE_ME_NO_KEYS=1, COMPLETE_ME_NO_ABBRS=1, COMPLETE_ME_NO_HISTORY=1,
 # COMPLETE_ME_NO_CLIPBOARD=1, COMPLETE_ME_NO_PREGEN=1, COMPLETE_ME_NO_PLUGINS=1. Set them before this file.
+# Unset, empty and 0 leave a part on. All settings: docs/settings.md.
 [[ -o interactive || -n ${complete_me_force-} ]] || return 0
 (( $+commands[complete-me] )) || return 0
 
@@ -110,7 +111,7 @@ _complete_me_extras() {
     [[ $compstate[context] == command ]] || return 1
     (( CURRENT > 1 )) || return 1
     local -a flags=(--shell zsh --editor-input) rows
-    [[ -n ${COMPLETE_ME_NO_CLIPBOARD-} ]] && flags+=(--no-clipboard)
+    [[ ${COMPLETE_ME_NO_CLIPBOARD:-0} != 0 ]] && flags+=(--no-clipboard)
     # While it completes, zsh takes the quotes of the word out of the line, and leaves the cursor
     # one short when there were two. A pattern with spaces would read as words of the line, so put
     # them back; where the word is not found as zsh describes it, the line goes as it is.
@@ -126,7 +127,7 @@ _complete_me_extras() {
             break
         done
     fi
-    if [[ -z ${COMPLETE_ME_NO_HISTORY-} ]]; then
+    if [[ ${COMPLETE_ME_NO_HISTORY:-0} == 0 ]]; then
         out=$({ printf '%s\0%s\0' "$left" "$right"; fc -lnr -500 2>/dev/null; } | command complete-me extras $flags --history 2>/dev/null)
     else
         out=$(printf '%s\0%s\0' "$left" "$right" | command complete-me extras $flags 2>/dev/null)
@@ -282,7 +283,7 @@ fi
 # ---------------------------------------------------------------- pre-generate for commands you run
 
 _complete_me_pregen() {
-    [[ -n ${COMPLETE_ME_NO_PREGEN-} ]] && return 0
+    [[ ${COMPLETE_ME_NO_PREGEN:-0} != 0 ]] && return 0
     # Hooks run with the user's options; the name pattern below needs extended globbing.
     setopt localoptions extendedglob
     local -a cmds=(${${(z)1}[1]})
@@ -419,7 +420,7 @@ _cm_calc_run() {
 # Enter on a calculation line prints its receipt instead of running it.
 _complete_me_calc_enter() {
     local REPLY line=$BUFFER row name keep v
-    if [[ -z ${COMPLETE_ME_NO_CALC-} && $line == *=* && $line != *$'\n'* ]] \
+    if [[ ${COMPLETE_ME_NO_CALC:-0} == 0 && $line == *=* && $line != *$'\n'* ]] \
         && [[ $line =~ '^[[:space:]]*[-+(0-9.$A-Za-z_]' ]] \
         && ! [[ $line =~ '^[[:space:]]*[A-Za-z_][A-Za-z0-9_.-]*[[:space:]]+[A-Za-z_./~]' ]] \
         && _cm_calc_run _calc-receipt "$line" "" && [[ -n $REPLY ]]; then
@@ -442,7 +443,7 @@ _complete_me_calc_enter() {
     _cm_calc_ckeys=() _cm_calc_cvals=()
     zle "${_cm_calc_enter_native[$KEYMAP]:-accept-line}"
 }
-if [[ -z ${COMPLETE_ME_NO_CALC-} ]]; then
+if [[ ${COMPLETE_ME_NO_CALC:-0} == 0 ]]; then
     typeset -gA _cm_calc_native
     zle -N _complete_me_calc_tab
     for _cm_m in emacs viins main; do
@@ -489,7 +490,7 @@ _complete_me_space() {
     zle $_cm_space_widget
 }
 
-if [[ -z ${COMPLETE_ME_NO_KEYS-} ]]; then
+if [[ ${COMPLETE_ME_NO_KEYS:-0} == 0 ]]; then
     setopt COMPLETE_IN_WORD
     zle -N _complete_me_regex_builder
     zle -N _complete_me_log_builder
@@ -504,7 +505,7 @@ if [[ -z ${COMPLETE_ME_NO_KEYS-} ]]; then
         bindkey -M $_cm_m '^[P' _complete_me_log_builder
         bindkey -M $_cm_m '^[^P' _complete_me_log_builder
     done
-    if [[ -z ${COMPLETE_ME_NO_ABBRS-} ]]; then
+    if [[ ${COMPLETE_ME_NO_ABBRS:-0} == 0 ]]; then
         zle -N _complete_me_space
         for _cm_m in emacs viins; do bindkey -M $_cm_m ' ' _complete_me_space; done
         # don't expand inside a search
@@ -523,7 +524,7 @@ typeset -g _cm_aliases="${XDG_CONFIG_HOME:-$HOME/.config}/complete-me/aliases.zs
 
 # Gray, fish-style suggestions from history as you type (→ or End accepts), and command colouring.
 # Loaded only if installed and not already loaded; syntax highlighting must come last, so it does.
-if [[ -z ${COMPLETE_ME_NO_PLUGINS-} ]]; then
+if [[ ${COMPLETE_ME_NO_PLUGINS:-0} == 0 ]]; then
     () {
         local base f
         local -a roots=(/usr/share/zsh/plugins /usr/share /usr/local/share /opt/homebrew/share /home/linuxbrew/.linuxbrew/share

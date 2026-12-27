@@ -61,7 +61,7 @@ fn effective_env(tool: &str, key: &str) -> Option<std::ffi::OsString> {
 }
 
 fn remote_disabled() -> bool {
-    std::env::var_os("COMPLETE_ME_NO_REMOTE").is_some_and(|value| !value.is_empty() && value != "0")
+    crate::util::switched_on("COMPLETE_ME_NO_REMOTE")
 }
 
 fn permits_query(tool: &str, scope: &[String], args: &[&str]) -> bool {

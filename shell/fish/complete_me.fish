@@ -6,9 +6,18 @@
 #   alt-x                                  explain the command line (find expressions, regexes)
 #   alt-j                                  snippet picker: fish syntax + bash→fish phrasebook
 #   ,for ,if ,fn ,sw ,findx …              snippet abbreviations (complete-me snippets list)
+#
+# Opt out of parts: COMPLETE_ME_NO_KEYS=1 (alt-keys; Tab and Enter stay), COMPLETE_ME_NO_ABBRS=1,
+# COMPLETE_ME_NO_HISTORY=1, COMPLETE_ME_NO_CLIPBOARD=1, COMPLETE_ME_NO_PREGEN=1. Set them before this file.
+# Unset, empty and 0 leave a part on. All settings: docs/settings.md.
 
 status is-interactive; or set -q complete_me_force; or return
 command -q complete-me; or return
+
+function __complete_me_off -a part -d 'complete-me: did the user switch this part off?'
+    set -l switch COMPLETE_ME_NO_$part
+    set -q $switch; and not contains -- "$$switch" '' 0
+end
 
 set -l __cache_home ~/.cache
 set -q XDG_CACHE_HOME; and set __cache_home $XDG_CACHE_HOME
@@ -104,7 +113,7 @@ function __complete_me_hist_args -d 'complete-me: arguments used before at this 
     set -l prefix (string join ' ' -- $argv)
     set -l skip (count $argv)
     set -l seen
-    for line in (history search --prefix --max 400 -- "$prefix ")
+    __complete_me_off HISTORY; or for line in (history search --prefix --max 400 -- "$prefix ")
         set -l toks (commandline -I $line --tokens-raw 2>/dev/null | string unescape 2>/dev/null)
         string match -qr -- '^--?password(=|$)' $toks; and continue
         for t in $toks[(math $skip + 1)..]
@@ -130,7 +139,7 @@ function __complete_me_hist_optvals -d 'complete-me: values given to this option
     set -l cmd $argv[1]
     set -l flag $argv[2]
     set -l seen
-    for line in (history search --prefix --max 300 -- "$cmd ")
+    __complete_me_off HISTORY; or for line in (history search --prefix --max 300 -- "$cmd ")
         set -l toks (commandline -I $line --tokens-raw 2>/dev/null | string unescape 2>/dev/null)
         string match -qr -- '^--?password(=|$)' $toks; and continue
         for i in (seq 2 (count $toks))
@@ -157,7 +166,7 @@ function __complete_me_next -a tool -d 'complete-me: what may come next, from th
     set -l left (commandline -pc | string collect)
     set -l rows (begin
         printf '%s\0\0' "$left"
-        test -n "$COMPLETE_ME_NO_HISTORY"; or history search --prefix --max 300 -- "$tool "
+        __complete_me_off HISTORY; or history search --prefix --max 300 -- "$tool "
     end | command complete-me _next --editor-input --tool $tool)
     set -q rows[1]; or return
     set -l head (string split \t -- $rows[1])
@@ -182,6 +191,7 @@ end
 # One reader for all three shells (src/extras.rs): wl-paste / xclip / xsel / pbpaste with its own
 # 0.4 s timeout (macOS has no `timeout` command), COMPLETE_ME_CLIPBOARD for tests.
 function __complete_me_clip -a want -d 'complete-me: the clipboard, if it is a URL/git URL/path (want: git|url|path|dir)'
+    __complete_me_off CLIPBOARD; and return
     command complete-me clip $want 2>/dev/null
 end
 
@@ -298,7 +308,7 @@ function __complete_me_inside_token
 end
 
 function __complete_me_calc_tab
-    set -q COMPLETE_ME_NO_CALC; and return 1
+    __complete_me_off CALC; and return 1
     set -l buffer (commandline | string collect)
     set -l cursor (commandline -C)
     test "$cursor" -gt 0; or return 1
@@ -361,7 +371,7 @@ end
 
 # Enter on a calculation line prints its receipt instead of running it.
 function __complete_me_calc_enter
-    set -q COMPLETE_ME_NO_CALC; and return 1
+    __complete_me_off CALC; and return 1
     set -l line (commandline | string collect)
     set -l out
     if string match -q '*=*' -- "$line"
@@ -498,6 +508,7 @@ function __complete_me_path_completions
 end
 
 function __complete_me_postexec --on-event fish_postexec -d 'complete-me: pre-generate for commands you run'
+    __complete_me_off PREGEN; and return
     set -l line (string trim -- $argv[1])
     test -n "$line"; or return
     set -l cmds (string split -f1 ' ' -- $line)
@@ -1142,7 +1153,7 @@ function __complete_me_snippet -d 'complete-me: insert a snippet'
     commandline -f repaint
 end
 
-if not set -q complete_me_no_abbrs
+if not set -q complete_me_no_abbrs; and not __complete_me_off ABBRS
     # Cached so shell startup never runs anything; rebuilt when the complete-me binary changes.
     set -l abbrs $__complete_me_cache/abbrs.fish
     set -l src (path resolve (command -s complete-me))
@@ -1223,6 +1234,8 @@ end
 function __complete_me_bind -d 'complete-me: install key bindings'
     for mode in default insert
         bind -M $mode tab __complete_me_tab 2>/dev/null
+        bind -M $mode enter __complete_me_enter 2>/dev/null
+        __complete_me_off KEYS; and continue
         bind -M $mode alt-r __complete_me_regex_builder 2>/dev/null
         bind -M $mode alt-x __complete_me_explain 2>/dev/null
         bind -M $mode alt-j __complete_me_snippet 2>/dev/null
@@ -1231,7 +1244,6 @@ function __complete_me_bind -d 'complete-me: install key bindings'
         # (ESC P alone also starts a terminal control string).
         bind -M $mode ctrl-alt-p __complete_me_log_builder 2>/dev/null
         bind -M $mode alt-P __complete_me_log_builder 2>/dev/null
-        bind -M $mode enter __complete_me_enter 2>/dev/null
     end
 end
 function __complete_me_rebind --on-variable fish_key_bindings

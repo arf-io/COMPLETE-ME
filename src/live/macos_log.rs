@@ -228,7 +228,7 @@ fn read_map(v: &serde_json::Value) -> BTreeMap<String, u64> {
 /// Start a background refresh when the cache is missing or old. Never waits for it.
 fn refresh_in_background() {
     let path = catalog_path();
-    if age(&path).is_some_and(|a| a < CATALOG_TTL) || std::env::var_os("COMPLETE_ME_NO_LOG_CATALOG").is_some() {
+    if age(&path).is_some_and(|a| a < CATALOG_TTL) || crate::util::switched_on("COMPLETE_ME_NO_LOG_CATALOG") {
         return;
     }
     let lock = cache_dir("log").join("catalog.lock");

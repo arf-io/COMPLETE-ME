@@ -119,6 +119,11 @@ pub fn config_home() -> PathBuf {
     xdg("XDG_CONFIG_HOME", ".config")
 }
 
+/// A switch of the user's: set to anything but nothing or 0. The shells read theirs the same way.
+pub fn switched_on(name: &str) -> bool {
+    std::env::var_os(name).is_some_and(|value| !value.is_empty() && value != "0")
+}
+
 /// ~/.cache/complete-me/<kind>, created on demand.
 pub fn cache_dir(kind: &str) -> PathBuf {
     let d = cache_home().join("complete-me").join(kind);

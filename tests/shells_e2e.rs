@@ -403,6 +403,92 @@ fn zsh_extras() {
     }
 }
 
+/// A piece is off when its switch holds anything but nothing or 0, and that in every shell.
+#[test]
+fn a_switch_means_the_same_in_every_shell() {
+    let e = Env::new("switches");
+    let mut history = std::fs::read_to_string(e.tmp.join("data/fish/fish_history")).unwrap();
+    history.push_str("- cmd: zork frobnicate\n  when: 1790000001\n");
+    std::fs::write(e.tmp.join("data/fish/fish_history"), history).unwrap();
+    let url = "https://github.com/arf-io/COMPLETE-ME";
+    let runtime = |file: &str| Path::new(env!("CARGO_MANIFEST_DIR")).join("shell").join(file).display().to_string();
+    let fish = |tail: &str| format!("set -g fish_history fish; {FISH_OWN_COMPLETIONS}; source {}; {tail}", runtime("fish/complete_me.fish"));
+    let (clip, hist, abbrs, keys) = (
+        fish("complete -C 'git clone '"),
+        fish("__complete_me_hist_args zork"),
+        fish("abbr --list"),
+        fish("bind -M default alt-x; bind -M default tab; true"),
+    );
+    let (bash, zsh) = (runtime("bash/complete_me.bash"), runtime("zsh/complete_me.zsh"));
+    let (bash_file, zsh_file) = (harness("bash_capture.bash"), harness("zsh_capture.zsh"));
+    let bash_keys = format!("set -o emacs; source {}; bind -X; bind -m emacs -p", bash);
+    let zsh_keys = format!("source {}; bindkey -M emacs '^[x'", zsh);
+    let zsh_abbrs = format!("source {}; bindkey -M emacs ' '", zsh);
+    let cases: [(&str, &str, Vec<&str>, &str); 11] = [
+        ("NO_CLIPBOARD", "fish", vec!["--no-config", "-c", &clip], url),
+        ("NO_CLIPBOARD", "bash", vec!["--norc", "--noprofile", &bash_file, &bash, "git clone "], url),
+        ("NO_CLIPBOARD", "zsh", vec!["-f", &zsh_file, &zsh, "git clone "], url),
+        ("NO_HISTORY", "fish", vec!["--no-config", "-c", &hist], "frobnicate"),
+        ("NO_HISTORY", "bash", vec!["--norc", "--noprofile", &bash_file, &bash, "zork "], "frobnicate"),
+        ("NO_HISTORY", "zsh", vec!["-f", &zsh_file, &zsh, "zork "], "frobnicate"),
+        ("NO_ABBRS", "fish", vec!["--no-config", "-c", &abbrs], ",for"),
+        ("NO_ABBRS", "zsh", vec!["-f", "-i", "-c", &zsh_abbrs], "_complete_me_space"),
+        ("NO_KEYS", "fish", vec!["--no-config", "-c", &keys], "__complete_me_explain"),
+        ("NO_KEYS", "bash", vec!["--norc", "--noprofile", "-i", "-c", &bash_keys], "_complete_me_explain"),
+        ("NO_KEYS", "zsh", vec!["-f", "-i", "-c", &zsh_keys], "_complete_me_explain"),
+    ];
+    for (switch, shell, args, wanted) in cases {
+        if !have(shell) {
+            continue;
+        }
+        for (value, on) in [(None, true), (Some(""), true), (Some("0"), true), (Some("1"), false)] {
+            // A shell may write its history file when it ends.
+            e.with_history(&["ssh beta.example", "zork frobnicate"]);
+            let mut command = e.cmd(shell);
+            command.args(&args).env("HISTFILE", e.tmp.join("histfile")).env("COMPLETE_ME_CLIPBOARD", if switch == "NO_CLIPBOARD" { url } else { "" });
+            command.env("CM_NO_BASH_COMPLETION", "1").env_remove(format!("COMPLETE_ME_{switch}"));
+            if let Some(value) = value {
+                command.env(format!("COMPLETE_ME_{switch}"), value);
+            }
+            let out = command.output().unwrap();
+            let text = String::from_utf8_lossy(&out.stdout);
+            assert_eq!(text.contains(wanted), on, "{shell}, COMPLETE_ME_{switch}={value:?}: {text}{}", String::from_utf8_lossy(&out.stderr));
+            if (switch, shell) == ("NO_KEYS", "fish") {
+                assert!(text.contains("__complete_me_tab"), "Tab stays: {text}");
+            }
+        }
+    }
+}
+
+/// Whoever adds a switch says in the settings page what it does.
+#[test]
+fn every_switch_of_the_shells_and_the_program_is_in_the_settings_page() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let page = std::fs::read_to_string(root.join("docs/settings.md")).unwrap();
+    let mut files = vec![root.join("shell/fish/complete_me.fish"), root.join("shell/bash/complete_me.bash"), root.join("shell/zsh/complete_me.zsh"), root.join("install.sh")];
+    let mut folders = vec![root.join("src")];
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() { folders.push(path) } else { files.push(path) }
+        }
+    }
+    let mut found = std::collections::BTreeSet::new();
+    for file in files {
+        let text = std::fs::read_to_string(&file).unwrap_or_default();
+        for (at, _) in text.match_indices("COMPLETE_ME_") {
+            let name: String = text[at..].chars().take_while(|c| c.is_ascii_uppercase() || *c == '_').collect();
+            // fish puts its names together from COMPLETE_ME_NO_ and the part.
+            if !name.ends_with('_') {
+                found.insert(name);
+            }
+        }
+    }
+    assert!(found.len() > 15, "{found:?}");
+    let missing: Vec<_> = found.iter().filter(|name| !page.contains(&format!("`{name}`"))).collect();
+    assert!(missing.is_empty(), "not in docs/settings.md: {missing:?}");
+}
+
 #[test]
 fn bash_and_zsh_snippets_are_valid_shell() {
     for (shell, flag) in [("bash", "bash"), ("zsh", "zsh")] {

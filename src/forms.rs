@@ -338,5 +338,5 @@ pub fn history(tool: &Command, lines: &[String], wants: &[Value], cur: &str) -> 
 
 /// Switches follow the operands on an empty word unless the user turned that off.
 pub fn switches_follow() -> bool {
-    std::env::var_os("COMPLETE_ME_NO_SWITCHES_ON_SPACE").is_none_or(|v| v.is_empty() || v == "0")
+    !crate::util::switched_on("COMPLETE_ME_NO_SWITCHES_ON_SPACE")
 }
