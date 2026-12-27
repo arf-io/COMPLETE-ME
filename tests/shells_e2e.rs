@@ -292,6 +292,39 @@ impl Env {
     }
 }
 
+/// The harness once typed its whole setup into the terminal before it read a word. With a long path that
+/// always ended with the harness and the shell waiting for each other, and with a short one now and then.
+#[test]
+fn a_harness_does_not_wait_for_itself_with_a_long_path() {
+    for (shell, file) in [("zsh", "zsh_capture.zsh"), ("fish", "fish_pty.zsh")] {
+        if !have("zsh") || !have(shell) {
+            continue;
+        }
+        let e = Env::new(&format!("long-path-{shell}"));
+        e.with_history(&["zork frobnicate"]);
+        let deep = e.tmp.join(vec!["x".repeat(200); 3].join("/"));
+        std::fs::create_dir_all(&deep).unwrap();
+        let runtime = deep.join(format!("complete_me.{shell}"));
+        std::fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("shell").join(shell).join(runtime.file_name().unwrap()), &runtime).unwrap();
+        let mut c = e.cmd("zsh");
+        c.args(["-f", &harness(file), runtime.to_str().unwrap(), "zork "]).env("HISTFILE", e.tmp.join("histfile"));
+        c.env("TERM", "xterm-256color"); // as when a person starts the tests
+        let mut child = c.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).spawn().unwrap();
+        let started = std::time::Instant::now();
+        while child.try_wait().unwrap().is_none() {
+            if started.elapsed().as_secs() > 60 {
+                child.kill().unwrap(); // its terminal closes with it, and the shell inside ends
+                child.wait().unwrap();
+                panic!("{file} waits for itself");
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        let said = String::from_utf8_lossy(&child.wait_with_output().unwrap().stdout).into_owned();
+        // fish finds its history by a name and not by this file, so only the edited line is there.
+        assert!(said.contains(if shell == "zsh" { "frobnicate" } else { "@@BUFFER\tzork " }), "{shell}: {said:?}");
+    }
+}
+
 fn has_bash_completion() -> bool {
     ["/usr/share/bash-completion/bash_completion", "/usr/local/share/bash-completion/bash_completion",
         "/opt/homebrew/share/bash-completion/bash_completion", "/home/linuxbrew/.linuxbrew/share/bash-completion/bash_completion"]
