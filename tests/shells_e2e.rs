@@ -2526,7 +2526,7 @@ fn zsh_builds_a_log_predicate_clause_by_clause() {
 #[test]
 fn apple_command_completions_reach_each_shell() {
     let e = Env::new("apple-tools");
-    let out = e.cmd("complete-me").args(["gen", "--quick", "--force", "eslogger", "security"]).output().unwrap();
+    let out = e.cmd("complete-me").args(["gen", "--force", "eslogger", "security"]).output().unwrap();
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     for (line, expected) in [
         ("eslogger ex", "exec"),

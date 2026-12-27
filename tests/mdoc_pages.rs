@@ -252,14 +252,15 @@ Choose detail level.
 #[cfg(target_os = "macos")]
 #[test]
 fn installed_apple_commands_expose_scoped_options_and_events() {
-    let model = complete_me::probe::gather("security", true).unwrap();
+    // Not the quick way: that gives `man` one second, and a busy machine needs more.
+    let model = complete_me::probe::gather("security", false).unwrap();
     assert!(model.option("-d").is_none());
     assert_eq!(model.option("-h").unwrap().arg, None);
     let domains = &model.subcommands["list-keychains"].option("-d").unwrap().values;
     assert!(domains.iter().any(|(v, _)| v == "system"));
     assert!(model.subcommands["find-certificate"].option("-c").is_some());
 
-    let logger = complete_me::probe::gather("eslogger", true).unwrap();
+    let logger = complete_me::probe::gather("eslogger", false).unwrap();
     assert!(logger.option("--list-events").is_some());
     assert!(logger.option("--format").unwrap().arg.is_some());
     if let Some(select) = logger.option("--select") {
@@ -277,7 +278,7 @@ fn file_only_synopsis_generates_completions_while_an_operand_free_command_does_n
     for (name, argument, generated) in [("audioinfo", ".Ar audiofile", true), ("patchfiles", ".Ar oldfile newfile patchfile", true), ("profiletool", ".Ar profile", false), ("path2", "", false)] {
         std::fs::write(man.join(format!("{name}.8")), format!(".Dd December 5, 2026\n.Dt {} 8\n.Os\n.Sh NAME\n.Nm {name}\n.Nd Inspect input\n.Sh SYNOPSIS\n.Nm\n{argument}\n", name.to_uppercase())).unwrap();
         symlink(fx.root.join("inert"), fx.root.join("bin").join(name)).unwrap();
-        let out = fx.cmd(&["gen", "--quick", "--force", name]);
+        let out = fx.cmd(&["gen", "--force", name]);
         assert_eq!(out.status.success(), generated, "{name}: {}", String::from_utf8_lossy(&out.stderr));
         for (shell, ext) in [("fish", ".fish"), ("bash", ""), ("zsh", ".zsh")] {
             assert_eq!(fx.root.join(format!("cache/complete-me/{shell}/{name}{ext}")).is_file(), generated);
@@ -341,6 +342,20 @@ fn installed_man_receives_the_selected_temporary_directory() {
     assert!(model["options"].as_array().unwrap().iter().any(|o| o["longs"][0] == "manual-flag"));
 }
 
+/// Tab waits for `man` for one second and no longer. Without --quick the same slow page is read, so a test
+/// of what a page says must not ask the quick way: on a busy machine it would find no page at all.
+#[test]
+fn only_the_quick_way_gives_up_on_a_slow_man() {
+    use std::os::unix::fs::PermissionsExt;
+    let fx = Fx::new("slow-man", None);
+    let man = fx.root.join("bin/man");
+    std::fs::write(&man, "#!/bin/sh\nsleep 1.5\nprintf 'OPTIONS\\n  --manual-flag  Documented flag\\n'\n").unwrap();
+    std::fs::set_permissions(&man, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let quick = fx.cmd(&["show", "--quick", "--json", "verbtool"]);
+    assert!(!String::from_utf8_lossy(&quick.stdout).contains("manual-flag"), "{quick:?}");
+    assert_eq!(flags(&fx.model("verbtool")), ["--manual-flag"]);
+}
+
 #[cfg(target_os = "macos")]
 #[test]
 fn apple_synopses_and_service_scripts_generate_without_running_the_programs() {
@@ -348,7 +363,7 @@ fn apple_synopses_and_service_scripts_generate_without_running_the_programs() {
         ("DevToolsSecurity", "/usr/sbin/DevToolsSecurity", &["-status", "-enable"][..], &[][..]),
         ("apachectl", "/usr/sbin/apachectl", &[][..], &["start", "configtest"][..]),
     ] {
-        let model = complete_me::probe::gather_at(name, Path::new(path), true, false).unwrap();
+        let model = complete_me::probe::gather_at(name, Path::new(path), false, false).unwrap_or_else(|| panic!("{name}: nothing found"));
         for flag in flags {
             assert!(model.option(flag).is_some(), "{name} {flag}");
         }
