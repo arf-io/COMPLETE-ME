@@ -149,6 +149,31 @@ function __complete_me_hist_optvals -d 'complete-me: values given to this option
     set -q seen[1]; and printf '%s\tused before\n' $seen
 end
 
+# ---------------------------------------------------------------- tools whose forms are known
+
+# One resolver for the three shells (src/forms.rs): it reads the words typed so far and says
+# what may come next. Files and folders are listed here, and only where one belongs.
+function __complete_me_next -a tool -d 'complete-me: what may come next, from the forms of a tool'
+    set -l left (commandline -pc | string collect)
+    set -l rows (begin
+        printf '%s\0\0' "$left"
+        test -n "$COMPLETE_ME_NO_HISTORY"; or history search --prefix --max 300 -- "$tool "
+    end | command complete-me _next --editor-input --tool $tool)
+    set -q rows[1]; or return
+    set -l head (string split \t -- $rows[1])
+    set -e rows[1]
+    set -l typed (commandline -ct | string collect)
+    set -l attached (string sub -l $head[2] -- "$typed")
+    set -l value (string sub -s (math 1 + $head[2]) -- "$typed")
+    switch $head[1]
+        case files
+            printf '%s\n' $attached(__fish_complete_path "$value")
+        case dirs
+            printf '%s\n' $attached(__fish_complete_directories "$value")
+    end
+    set -q rows[1]; and printf '%s\n' $rows
+end
+
 # ---------------------------------------------------------------- clipboard
 
 # The clipboard is offered as a completion only when it is ONE line that fits the slot:
@@ -780,6 +805,8 @@ function __complete_me_load_container_completions
     for flag in mount volumes-from restart
         complete -c $tool -l $flag -n '__fish_seen_subcommand_from run create update' -r -a "(__complete_me_live --fish-option=--$flag)"
     end
+    # The source of a volume is a name, never a folder; fish 4.0 would add matching folders to the names.
+    complete -c $tool -l mount -n '__fish_seen_subcommand_from run create; and string match -q "*type=volume*" -- (commandline -ct)' -x
     complete -c $tool -l filter -s f -n '__fish_seen_subcommand_from ps ls list images' -r -a '(__complete_me_live --fish-option=--filter)'
     complete -c $tool -l type -n '__fish_seen_subcommand_from inspect' -r -a '(__complete_me_live --fish-option=--type)'
     if test $tool = docker

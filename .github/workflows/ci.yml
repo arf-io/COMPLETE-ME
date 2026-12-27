@@ -74,7 +74,7 @@ jobs:
       - name: Shell syntax and full test suite
         run: |
           make check
-          cargo test --locked --release
+          cargo test --locked --release --no-fail-fast
       # The repository has no rustfmt check: `cargo fmt --check` does not pass on
       # the current source, so formatting is not enforced here.
       - name: Clippy

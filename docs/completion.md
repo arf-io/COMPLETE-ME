@@ -63,6 +63,69 @@ COMPLETE-ME leaves those alone; the models above apply in bash and zsh, and in f
 On this Mac, 32 of the 1,186 mdoc pages in `/usr/share/man` have verbs, and 267 options moved
 from the top level to their verb.
 
+### Tools whose forms are known
+
+A list of options cannot say that one letter means a key file in one call and a name in the next,
+or that a device belongs at the end. For some tools COMPLETE-ME knows the *forms*: one for each
+line of the synopsis, with the switches it needs, the ones it allows and its operands in order.
+The words typed so far rule forms out, and Tab offers what the remaining ones can take:
+
+- After a space: first the operands or subcommands that can stand there, then the switches.
+  While the tool still needs a switch to say what to do, those switches come first.
+- After `-`: the switches of the forms that still fit, and no others.
+- A value that has a name but no list, such as a credential ID, shows its name and what you gave
+  to the same slot before. Files appear only where a file belongs. fish shows the name beside the
+  switch, zsh above the list, and bash prints it on the second Tab.
+
+Set `COMPLETE_ME_NO_SWITCHES_ON_SPACE=1` (exported) to keep switches off the empty word where
+something else can stand there. They still complete once you type `-`. In bash this also holds for
+tools without forms.
+
+A tool with forms is never started to read its help. `complete-me show TOOL` prints its forms, and
+`complete-me specs` lists every tool that has them.
+
+#### Write a spec
+
+Forms are data. Your own go in `~/.config/complete-me/specs/TOOL.yaml` (below `XDG_CONFIG_HOME`
+when that is set). A file there replaces a built-in spec of the same name. Run
+`complete-me gen TOOL` once if the tool had completions before; later edits work at the next Tab.
+
+```yaml
+tool: keybox                # the same as the file name
+switches-first: true        # the tool reads no switch behind an operand
+# action-first: true        # the first needed switch must be the first word, alone
+values:
+  owner: {about: who the entry belongs to}
+  key-file: {kind: file}
+  shape: {kind: choice, choices: {round: a round one, square: a square one}}
+  box: {about: path of the box}
+switches:
+  -A: Add something
+forms:
+  - about: Add an entry
+    needs: [-A, -k owner]
+    allows: ["-s|--shape shape"]
+    operands: [box]
+  - about: Add keys
+    needs: [-A, -b, -k key-file]
+    says: {-b: Keep it as a blob}
+    operands: [box, "[shape]"]
+```
+
+- **Values:** `kind` is `file`, `dir`, `choice`, `number` or `text` (the default). `name` replaces
+  the key as the name shown.
+- **Live values:** `live: fido2-devices` lists the security keys plugged in. A spec can name a list
+  that COMPLETE-ME has, never a command.
+- **Switches:** `-s|--shape` are two spellings, the word after them names a value, and `...` at the
+  end means it can be repeated. `switches` describes a switch in general, `says` in one form.
+- **Operands:** `box`, `"[box]"` when optional, `box...` when repeated. `operands: unknown` says
+  that nobody has looked, which is different from `[]`, none.
+- **Subcommands:** `commands` maps a name to `about`, `aliases`, `switches`, `forms` and further
+  `commands`.
+
+A spec cannot run anything. A file with a mistake is not used, and Tab goes on without it.
+`complete-me specs` says what is wrong and where.
+
 ### Sandbox and storage
 
 `--help` probes run in the sandbox described in the README (bubblewrap on Linux,
@@ -206,6 +269,7 @@ preferences installed and running processes are still offered.
 | `pct rollback 100 `, `qm migrate 410 ` | Snapshot names or cluster migration nodes | Reads the selected node's guest or cluster inventory. |
 | `pvesm list `, `pvesm path fast:` | Storage IDs or volumes in the specified storage | Reads storage on the local or explicitly selected SSH node. |
 | `zfs rollback tank/app@`, `zpool status ` | Snapshots or pool names | Reads the local or explicitly selected SSH node. |
+| `fido2-token -I `, `fido2-cred -M `, `fido2-assert -G ` | Paths of the security keys plugged in, with maker and product | Runs the plain `fido2-token -L` and nothing else. See [FIDO2 security keys](#fido2-security-keys). |
 
 The Docker Compose and Docker Engine providers are separate. Compose reads project configuration,
 while container and image lookups use engine state. GitHub and Kubernetes can contact the currently
@@ -336,6 +400,25 @@ reports its byte offset. Use that offset with `hexdump -C -s OFFSET FILE`. When 
 imported binary in Ghidra, compare file offsets with the program's memory map before navigating
 to the corresponding loaded address.
 
+### FIDO2 security keys
+
+`fido2-token`, `fido2-cred` and `fido2-assert` have built-in specs for every form in libfido2
+1.17.0 (see [Tools whose forms are known](#tools-whose-forms-are-known)):
+
+```text
+fido2-token <Tab>            the actions: -L, -I, -S, -C, -G, -D, -R, -V
+fido2-token -D <Tab>         what can be deleted: -i passkey, -b blob, -e fingerprint, -u
+fido2-token -C <Tab>         the keys plugged in, then -d
+fido2-cred -V -t<Tab>        nothing: only -M takes -t
+```
+
+The line beside `-R` says that it wipes the key and does not ask first. Tab only ever runs the plain
+`fido2-token -L`. Sites, credential IDs and fingerprint IDs would need your PIN, so those slots
+show their name and what you typed there before.
+
+Renaming a fingerprint is offered as `-S -e -i ID -n NAME`. The synopsis in the manual page leaves
+out `-e`, but without it version 1.17.0 ignores the other two switches and sets a PIN.
+
 ### Installed shortcuts
 
 Bash, fish, and zsh install `proxmox`, `kube`, `cm-cloud`, `zfs-path`, and `path-why` plus these shortcuts for the
@@ -416,7 +499,8 @@ complete-me live --explain --json --line 'docker run --mount=type=volume,source=
 ```
 
 The coverage catalog lists supported families, examples, and the data source even on an empty
-runtime. `--explain` checks a particular cursor position on the installed tool and reports the
+runtime. It also lists the tools with forms, and whether their operands are known. For any other
+tool they are unknown. `--explain` checks a particular cursor position on the installed tool and reports the
 lookup outcome. The catalog also records limits such as registry-only tags, remote-only Git refs,
 and filesystem paths inside a container. Those positions can still use other shell completions
 where available. Plugin-defined options and arbitrary input values vary by CLI and version.

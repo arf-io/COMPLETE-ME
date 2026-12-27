@@ -84,11 +84,18 @@ _complete_me_docker() {
     esac
     ((subcommands)) || subs=
     ((allow_options)) || flags=
-    mapfile -t COMPREPLY < <(compgen -W "$subs $flags" -- "$cur")
-    if ((files)) && [[ $cur != -* ]]; then
-        local -a paths
-        mapfile -t paths < <(compgen -f -- "$cur")
-        COMPREPLY+=("${paths[@]}")
+    # On an empty word the switches come last, or not at all if the user turned them off there.
+    if [[ -z $cur ]]; then
+        compopt -o nosort 2>/dev/null || true
+        [[ ${COMPLETE_ME_NO_SWITCHES_ON_SPACE:-0} == 0 || ( -z $subs && $files == 0 ) ]] || flags=
     fi
+    mapfile -t COMPREPLY < <(compgen -W "$subs" -- "$cur")
+    local -a more
+    if ((files)) && [[ $cur != -* ]]; then
+        mapfile -t more < <(compgen -f -- "$cur" | LC_ALL=C sort)
+        COMPREPLY+=("${more[@]}")
+    fi
+    mapfile -t more < <(compgen -W "$flags" -- "$cur")
+    COMPREPLY+=("${more[@]}")
 }
 complete -o bashdefault -o default -F _complete_me_docker docker

@@ -36,6 +36,48 @@ impl Opt {
     }
 }
 
+/// What a switch or an operand expects.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Value {
+    /// "credential id": also what tells two values of one letter apart in history.
+    pub name: String,
+    pub about: String,
+    /// file|dir|choice|number|text
+    pub kind: String,
+    /// (value, description)
+    pub choices: Vec<(String, String)>,
+    /// A list of COMPLETE-ME's own that reads this machine (see `live::LISTS`).
+    pub live: Option<String>,
+}
+
+/// A switch as one form uses it: the same letter can mean something else in the next form.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Switch {
+    /// Every spelling with its dashes: "-o", "--output".
+    pub flags: Vec<String>,
+    pub value: Option<Value>,
+    pub repeat: bool,
+    /// What it does in this form; empty when the option's own description fits.
+    pub about: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Operand {
+    pub value: Value,
+    pub optional: bool,
+    pub repeat: bool,
+}
+
+/// One line of a synopsis.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Form {
+    pub about: String,
+    pub needs: Vec<Switch>,
+    pub allows: Vec<Switch>,
+    /// None: not known. An empty list: this form takes none.
+    pub operands: Option<Vec<Operand>>,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Command {
     pub name: String,
@@ -47,6 +89,12 @@ pub struct Command {
     /// A synopsis explicitly names a file operand, even when the command has no flags.
     pub(crate) documented_file_operand: bool,
     pub sources: Vec<String>,
+    /// The ways to call this node. Empty: only the flat list above is known.
+    pub forms: Vec<Form>,
+    /// The tool stops reading switches at the first operand.
+    pub switches_first: bool,
+    /// The first switch a form needs must be the first word, alone.
+    pub action_first: bool,
 }
 
 impl Command {
@@ -60,12 +108,20 @@ impl Command {
             takes_files: true,
             documented_file_operand: false,
             sources: vec![],
+            forms: vec![],
+            switches_first: false,
+            action_first: false,
         }
     }
     pub fn with_source(name: &str, source: &str) -> Self {
         let mut c = Command::new(name);
         c.sources.push(source.to_string());
         c
+    }
+
+    /// "unknown" is not "none": a tool read from its help may well take operands.
+    pub fn operands_known(&self) -> bool {
+        !self.forms.is_empty() && self.forms.iter().all(|f| f.operands.is_some())
     }
 
     pub fn option(&self, flag: &str) -> Option<&Opt> {
@@ -125,6 +181,11 @@ impl Command {
         }
         self.takes_files = self.takes_files && other.takes_files;
         self.documented_file_operand |= other.documented_file_operand;
+        if self.forms.is_empty() {
+            self.forms = other.forms;
+            self.switches_first = other.switches_first;
+            self.action_first = other.action_first;
+        }
         for s in other.sources {
             if !self.sources.contains(&s) {
                 self.sources.push(s);
@@ -170,6 +231,9 @@ impl Command {
                     o.desc
                 );
             }
+            for f in &node.forms {
+                out += &format!("FORM\t{p}\t{}\t{}\n", f.usage(), f.about);
+            }
         }
         out
     }
@@ -178,6 +242,38 @@ impl Command {
         let mut s = String::new();
         json_command(self, &mut s);
         s
+    }
+}
+
+impl Switch {
+    pub fn has(&self, flag: &str) -> bool {
+        self.flags.iter().any(|f| f == flag)
+    }
+    fn usage(&self) -> String {
+        let value = self.value.as_ref().map(|v| format!(" <{}>", v.name)).unwrap_or_default();
+        format!("{}{value}{}", self.flags.join("|"), if self.repeat { "..." } else { "" })
+    }
+}
+
+impl Form {
+    pub fn switches(&self) -> impl Iterator<Item = &Switch> {
+        self.needs.iter().chain(&self.allows)
+    }
+    pub fn switch(&self, flag: &str) -> Option<&Switch> {
+        self.switches().find(|s| s.has(flag))
+    }
+    /// The synopsis line without the tool's name.
+    pub fn usage(&self) -> String {
+        let mut words: Vec<String> = self.needs.iter().map(Switch::usage).collect();
+        words.extend(self.allows.iter().map(|s| format!("[{}]", s.usage())));
+        match &self.operands {
+            None => words.push("(operands unknown)".into()),
+            Some(list) => words.extend(list.iter().map(|o| {
+                let name = format!("<{}>{}", o.value.name, if o.repeat { "..." } else { "" });
+                if o.optional { format!("[{name}]") } else { name }
+            })),
+        }
+        words.join(" ")
     }
 }
 
@@ -237,5 +333,11 @@ fn json_command(c: &Command, s: &mut String) {
         s.push(':');
         json_command(sub, s);
     }
-    s.push_str("}}");
+    let forms: Vec<String> = c.forms.iter()
+        .map(|f| format!("{{\"usage\":{},\"about\":{}}}", json_str(&f.usage()), json_str(&f.about))).collect();
+    s.push_str(&format!(
+        "}},\"operands\":\"{}\",\"forms\":[{}]}}",
+        if c.operands_known() { "known" } else { "unknown" },
+        forms.join(",")
+    ));
 }

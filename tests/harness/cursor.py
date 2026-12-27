@@ -31,6 +31,8 @@ setup = {
         printf '\n@@READY\n'
     """,
     "fish": r"""
+        # fish before 4.1 has no search path without its configuration
+        set -q fish_complete_path[1]; or test -z "$__fish_data_dir"; or set -g fish_complete_path $__fish_data_dir/completions
         source "$CM_TEST_RUNTIME"
         function __cm_set
             commandline -r -- "$CM_TEST_LEFT$CM_TEST_RIGHT"

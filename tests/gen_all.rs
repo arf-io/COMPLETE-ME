@@ -263,3 +263,32 @@ fn executable_links_generate_under_each_invoked_name() {
     assert!(!report.contains_key("beta-dangling"));
     assert!(!report.contains_key("beta-loop"));
 }
+
+/// A completion the user, another package or fish itself installed is left alone. `fish --no-config`
+/// has no search path, so these folders have to be found without the user's configuration.
+#[test]
+fn installed_fish_completions_are_found_without_the_users_configuration() {
+    if !has_fish() {
+        eprintln!("fish not installed; skipping");
+        return;
+    }
+    let fx = Fx::new("installed");
+    let install = |dir: PathBuf, name: &str| {
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(format!("{name}.fish")), format!("complete -c {name} -l mine\n")).unwrap();
+    };
+    install(fx.root.join("config/fish/completions"), "alpha");
+    install(fx.root.join("data/fish/vendor_completions.d"), "beta");
+    install(fx.root.join("shared/fish/vendor_completions.d"), "sysonly");
+    let shared = fx.root.join("shared").display().to_string();
+    let out = fx.cmd_with(&["gen", "--all-executables", "--quiet"], &[("XDG_DATA_DIRS", &shared)]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let report = fx.report();
+    for name in ["alpha", "beta", "sysonly"] {
+        assert_eq!(report[name], "native", "{name}: {report:?}");
+        assert!(!fx.cache(&format!("fish/{name}.fish")).exists(), "{name}");
+    }
+    // Nothing is installed for this one.
+    assert_eq!(report["democli"], "generated", "{report:?}");
+    let _ = std::fs::remove_dir_all(&fx.root);
+}
