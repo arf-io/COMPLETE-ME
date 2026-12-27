@@ -18,6 +18,7 @@ usage: complete-me <command> [args]
   live -- WORDS       live candidates for supported commands (--current TOKEN)
   live --explain      report the selected source and lookup outcome (--line LINE, --json)
   live --coverage     list runtime slot families and limits ([PROVIDER], --json)
+  specs               list the spec files that say how a tool may be called, yours included
   doctor              inspect Tab binding, cache and live lookup (--command CMD, --line LINE, --json)
   env …               diff FILE|- | apply [--yes] FILE|- | undo (apply and undo in fish)
   path why COMMAND    explain which command PATH resolves and list alternatives
@@ -77,6 +78,8 @@ pub fn main(args: &[String]) -> i32 {
         "zfs-path" => live::zfs::run_path(rest),
         "bytes" => live::bytes::run(rest),
         "recipe" => recipes::run(rest),
+        "specs" => specs::run(rest),
+        "_next" => extras::run_next(rest),
         "_resolve" => context::run(rest),
         "_fish-edit" => cursor::fish_edit(rest),
         "_bash-edit" => extras::bash_edit(rest),
@@ -112,6 +115,9 @@ pub fn cmd_gen(args: &[String]) -> i32 {
     let opts = bulk::GenOpts { force, quick, refresh: false };
     let mut rc = 0;
     for name in &a.rest {
+        if !quiet {
+            specs::warn(name);
+        }
         match bulk::gen_one(name, None, opts, None) {
             bulk::Outcome::Refused => {
                 eprintln!("complete-me: refusing unsafe name {name:?}");
@@ -149,6 +155,7 @@ pub fn cmd_show(args: &[String]) -> i32 {
         eprintln!("usage: complete-me show [--json] [--quick] CMD");
         return 2;
     };
+    specs::warn(name);
     let Some(model) = probe::gather(name, a.has("--quick")) else {
         eprintln!("{name}: nothing found");
         return 1;
@@ -162,6 +169,9 @@ pub fn cmd_show(args: &[String]) -> i32 {
         let mut full = vec![model.name.clone()];
         full.extend(path.iter().cloned());
         println!("{pad}{}  {}", full.join(" "), node.desc);
+        for f in &node.forms {
+            println!("{pad}    {} {}  {}", full.join(" "), f.usage(), f.about);
+        }
         for o in &node.options {
             let arg = o.arg.as_ref().map(|a| format!(" {a}")).unwrap_or_default();
             let vals = if o.values.is_empty() {

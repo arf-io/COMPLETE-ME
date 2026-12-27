@@ -189,6 +189,20 @@ _cm_aug() {
         rc=$?
         [[ $rc == 124 ]] && _cm_wrap "$cmd"
     fi
+    # The resolver found a slot for a path: list files or folders here, and nothing else.
+    local paths=0
+    if [[ $mode == files || $mode == dirs ]]; then
+        local attached= opt=-f
+        [[ $mode == dirs ]] && opt=-d
+        for line in "${rows[@]:1}"; do
+            [[ $line == attached$'\t'* ]] && { attached=${line#*$'\t'}; attached=${attached%$'\t'}; }
+        done
+        # Readline has already cut the word when the switch ends in a break such as =.
+        [[ -n $attached && $cur == "$attached"* ]] || attached=
+        mapfile -t COMPREPLY < <(compgen "$opt" -P "$attached" -- "${cur#"$attached"}" | LC_ALL=C sort)
+        compopt -o filenames 2>/dev/null
+        mode=add paths=1
+    fi
     if (( in_word )); then
         if [[ $mode == add && ${#COMPREPLY[@]} -gt 0 ]]; then
             local edits
@@ -200,13 +214,18 @@ _cm_aug() {
     fi
     # Rows arrive rewritten to replace exactly what readline replaces (after an open quote, or
     # after the last COMP_WORDBREAKS character): see bash_word in src/extras.rs.
-    local pred=0
+    local pred=0 next=0 hint= lines=()
     for line in "${rows[@]:1}"; do
+        case $line in
+            attached$'\t'*) continue ;;
+            hint$'\t'*) hint=${line#*$'\t'}; hint=${hint%$'\t'}; continue ;;
+            next$'\t'*) next=1 ;;
+        esac
         [[ $line == hist* ]] && recent=1
         [[ $line == pred$'\t'* ]] && pred=1
         word=${line#*$'\t'}
         word=${word%%$'\t'*}
-        [[ -n $word ]] && add+=("$word")
+        [[ -n $word ]] && { add+=("$word"); lines+=("${line##*$'\t'}"); }
     done
     # Native functions can request a retry after loading nested completions.
     # Extras for this slot are already ready to use.
@@ -232,7 +251,24 @@ _cm_aug() {
         fi
     fi
     # keep history most-recent-first (bash 4.4+)
-    (( recent )) && compopt -o nosort 2>/dev/null
+    (( recent || next )) && compopt -o nosort 2>/dev/null
+    # The second Tab only prints the list (COMP_TYPE 63) and inserts nothing, so it can carry
+    # the line beside each candidate, or the name of a value that cannot be listed.
+    if (( ${COMP_TYPE:-9} == 63 && ! in_word && ! paths )) && [[ -n $hint || $next == 1 ]]; then
+        if (( ${#COMPREPLY[@]} == 0 )); then
+            COMPREPLY=("<$hint>" " ")
+        elif (( ${#COMPREPLY[@]} == ${#lines[@]} && ${#COMPREPLY[@]} > 1 )); then
+            local i
+            for i in "${!COMPREPLY[@]}"; do
+                [[ -z ${lines[i]} ]] || printf -v "COMPREPLY[i]" '%-14s  -- %s' "${COMPREPLY[i]}" "${lines[i]}"
+            done
+        fi
+    fi
+    # An operand is due that cannot be listed: its name among the switches keeps readline from
+    # typing the "-" they share. Never where a Tab inserts whole candidates (menu-complete).
+    if [[ -n $hint && -z $cur && $next == 1 && ${COMP_TYPE-} == @(9|33|63|64) ]] && (( ${#COMPREPLY[@]} )); then
+        COMPREPLY=("<$hint>" "${COMPREPLY[@]}")
+    fi
     if (( pred )) || { (( ${#COMPREPLY[@]} == 1 )) && [[ ${COMPREPLY[0]} == *[=/:] ]]; }; then
         compopt -o nospace 2>/dev/null
     fi

@@ -6,7 +6,7 @@
 //! your own. The last step test-runs the predicate against the last minute of logs.
 use super::macos_log::{self as ml, Expect, Tok};
 use super::Rows;
-use crate::util::{run_captured, shquote};
+use crate::util::{run_captured_status, shquote, QueryStatus};
 use std::time::Duration;
 
 const DIM: &str = "\x1b[2m";
@@ -92,45 +92,51 @@ fn steps_line(step: usize) -> String {
 
 /// `complete-me _log-pred-preview STEP PREDICATE [ITEM]`: the builder's preview pane.
 pub fn preview(args: &[String]) -> i32 {
+    preview_to(args, &mut std::io::stdout())
+}
+
+fn preview_to(args: &[String], w: &mut dyn std::io::Write) -> i32 {
     let step = args.first().map(String::as_str).unwrap_or("");
     let pred = args.get(1).cloned().unwrap_or_default();
     let item = args.get(2).cloned().unwrap_or_default();
     let so_far = if pred.trim().is_empty() { format!("{DIM}(empty){RESET}") } else { format!("{BOLD}{pred}{RESET}") };
-    println!("predicate so far: {so_far}");
+    let _ = writeln!(w, "predicate so far: {so_far}");
     match step {
         "field" => {
             if let Some((f, t, d)) = ml::FIELDS.iter().find(|(f, _, _)| *f == item) {
-                println!("\n{BOLD}{f}{RESET}  ({t})\n{d}");
+                let _ = writeln!(w, "\n{BOLD}{f}{RESET}  ({t})\n{d}");
                 let example = match *t {
                     "string" => format!("{f} == \"…\"   ·   {f} CONTAINS[c] \"…\"   ·   {f} BEGINSWITH \"…\""),
                     "integer" => format!("{f} == 123   ·   {f} >= 100"),
                     "date" => format!("{f} >= \"{}\"", ml::now_local(-3600)),
                     _ => format!("{f} == \"{}\"", ml::ENUMS.iter().find(|(n, _)| n == t).map(|(_, v)| v[0]).unwrap_or("…")),
                 };
-                println!("\nexamples:  {example}");
+                let _ = writeln!(w, "\nexamples:  {example}");
             } else if item == "(" {
-                println!("\nStart a group, as in (A OR B) AND C.");
+                let _ = writeln!(w, "\nStart a group, as in (A OR B) AND C.");
             } else if item == "NOT" {
-                println!("\nExclude what the next condition matches.");
+                let _ = writeln!(w, "\nExclude what the next condition matches.");
             }
         }
         "next" if item == "done" => {
             if pred.trim().is_empty() {
                 return 0;
             }
-            println!("\n{DIM}testing against the last minute of logs…{RESET}");
+            let _ = writeln!(w, "\n{DIM}testing against the last minute of logs…{RESET}");
             let argv: Vec<String> = ["/usr/bin/log", "show", "--last", "1m", "--info", "--style", "compact", "--predicate", pred.as_str()]
                 .iter()
                 .map(|s| s.to_string())
                 .collect();
-            let out = run_captured(&argv, Duration::from_secs(8), None);
+            let (out, status) = run_captured_status(&argv, Duration::from_secs(8));
             let lines: Vec<&str> = out.lines().filter(|l| !l.starts_with("Timestamp") && !l.trim().is_empty()).collect();
-            if out.to_lowercase().contains("error") && lines.len() < 3 {
-                println!("{BOLD}log rejected the predicate:{RESET}\n{out}");
+            // `log` exits non-zero when it refuses a predicate. Its words for that vary, and a
+            // matching event may well say "error".
+            if matches!(status, QueryStatus::Failed(_)) {
+                let _ = writeln!(w, "{BOLD}log rejected the predicate:{RESET}\n{out}");
             } else {
-                println!("{BOLD}{} matching events{RESET} in the last minute (newest last):\n", lines.len());
+                let _ = writeln!(w, "{BOLD}{} matching events{RESET} in the last minute (newest last):\n", lines.len());
                 for l in lines.iter().rev().take(30).rev() {
-                    println!("{l}");
+                    let _ = writeln!(w, "{l}");
                 }
             }
         }
@@ -142,7 +148,7 @@ pub fn preview(args: &[String]) -> i32 {
                 ")" => "Close the open group.",
                 _ => "",
             };
-            println!("\n{what}");
+            let _ = writeln!(w, "\n{what}");
         }
         _ => {}
     }
@@ -278,4 +284,166 @@ fn build_steps(args: &[String]) -> Option<i32> {
         println!("insert\t{quoted} ");
     }
     Some(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The text without its colour codes, as a person reads it.
+    fn plain(s: &str) -> String {
+        s.replace(DIM, "").replace(BOLD, "").replace(CYAN, "").replace(RESET, "")
+    }
+
+    fn shown(args: &[&str]) -> String {
+        let args: Vec<String> = args.iter().map(|s| s.to_string()).collect();
+        let mut out = vec![];
+        assert_eq!(preview_to(&args, &mut out), 0, "the pane never fails: {args:?}");
+        plain(&String::from_utf8(out).unwrap())
+    }
+
+    #[test]
+    fn the_field_screen_lists_the_usual_fields_first_and_each_field_once() {
+        let names: Vec<String> = ordered_fields().into_iter().map(|r| r.0).collect();
+        // A misspelt name in COMMON_FIRST would silently drop out of the list.
+        assert_eq!(names[..COMMON_FIRST.len()], *COMMON_FIRST);
+        assert_eq!(names[..3], ["subsystem", "category", "process"]);
+        let mut sorted = names.clone();
+        sorted.sort();
+        let mut all: Vec<&str> = ml::FIELDS.iter().map(|f| f.0).collect();
+        all.sort();
+        assert_eq!(sorted, all);
+        let rows = ordered_fields();
+        let pid = rows.iter().find(|r| r.0 == "processIdentifier").unwrap();
+        assert_eq!(pid.1, "pid of the originating process  [integer]");
+    }
+
+    #[test]
+    fn every_enumerated_field_type_has_values_to_offer() {
+        for (field, ty, _) in ml::FIELDS {
+            if !["string", "integer", "date", "uuid"].contains(ty) {
+                assert!(ml::ENUMS.iter().any(|(t, v)| t == ty && !v.is_empty()), "{field}: no values for {ty}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_step_line_names_the_four_steps_and_marks_the_current_one() {
+        let names = ["1 field", "2 comparison", "3 value", "4 next"];
+        for step in 1..=4 {
+            let line = steps_line(step);
+            assert_eq!(plain(&line), "1 field › 2 comparison › 3 value › 4 next");
+            for (i, name) in names.iter().enumerate() {
+                assert_eq!(line.contains(&format!("{BOLD}{CYAN}{name}{RESET}")), i + 1 == step, "step {step}: {name}");
+                assert_eq!(line.contains(&format!("{DIM}{name}{RESET}")), i + 1 != step, "step {step}: {name}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_value_is_written_the_way_its_field_type_needs() {
+        assert_eq!(literal("integer", "90"), "90");
+        assert_eq!(literal("string", "90"), "\"90\"");
+        assert_eq!(literal("string", r#"say "hi" \ bye"#), r#""say \"hi\" \\ bye""#);
+        assert_eq!(literal("log type", "error"), "\"error\"");
+        // Dates: a chosen preset stays, a typed date is turned into the form `log` accepts.
+        assert_eq!(literal("date", "CAST(5, \"NSDate\")"), "CAST(5, \"NSDate\")");
+        assert_eq!(literal("date", "@978307260"), "CAST(60, \"NSDate\")");
+        assert!(literal("date", "2026-12-24 10:30").starts_with("CAST("));
+        assert_eq!(literal("date", "yesterday"), "\"yesterday\"");
+        // Only a date field takes CAST(…) as it is: elsewhere it is text to look for.
+        assert_eq!(literal("string", "CAST(x"), "\"CAST(x\"");
+    }
+
+    #[test]
+    fn date_choices_go_back_in_time_and_are_used_unchanged() {
+        let rows = dates();
+        let what: Vec<&str> = rows.iter().map(|r| r.1.split(" · ").nth(1).unwrap()).collect();
+        assert_eq!(
+            what,
+            ["now", "5 minutes ago", "15 minutes ago", "1 hour ago", "6 hours ago", "24 hours ago", "start of today", "start of yesterday"]
+        );
+        let at: Vec<i64> = rows
+            .iter()
+            .map(|(v, _)| v.strip_prefix("CAST(").and_then(|v| v.strip_suffix(", \"NSDate\")")).unwrap().parse().unwrap())
+            .collect();
+        for (i, gap) in [300, 600, 2700, 18000, 64800].into_iter().enumerate() {
+            assert_eq!(at[i] - at[i + 1], gap, "{}", what[i + 1]);
+        }
+        // Two midnights, a day apart (an hour more or less when the clocks change).
+        assert!((at[6] - at[7] - 86400).abs() <= 3600);
+        assert!(at[6] <= at[0] && at[0] - at[6] <= 90000);
+        for (v, d) in &rows {
+            assert_eq!(literal("date", v), *v, "{d}");
+        }
+    }
+
+    #[test]
+    fn the_preview_without_arguments_shows_an_empty_predicate_and_nothing_else() {
+        assert_eq!(shown(&[]), "predicate so far: (empty)\n");
+        assert_eq!(shown(&["no-such-step", "a == 1", "x"]), "predicate so far: a == 1\n");
+        assert_eq!(shown(&["field", "  "]), "predicate so far: (empty)\n");
+        assert_eq!(shown(&["field", "", "no-such-field"]), "predicate so far: (empty)\n");
+    }
+
+    #[test]
+    fn the_field_preview_explains_the_field_with_an_example_of_its_type() {
+        let s = shown(&["field", "", "process"]);
+        assert!(s.contains("process  (string)\nname of the process that originated the event\n"), "{s}");
+        assert!(s.contains(r#"process BEGINSWITH "…""#), "{s}");
+        assert!(shown(&["field", "", "size"]).contains("size == 123   ·   size >= 100"));
+        assert!(shown(&["field", "", "logType"]).contains(r#"logType == "default""#));
+        assert!(shown(&["field", "", "signpostScope"]).contains(r#"signpostScope == "thread""#));
+        let s = shown(&["field", "", "date"]);
+        let example = s.split("date >= \"").nth(1).unwrap().split('"').next().unwrap();
+        assert!(ml::ns_date_from_text(example).is_some(), "the example date is one the builder takes: {example}");
+        assert!(shown(&["field", "", "("]).contains("Start a group"));
+        assert!(shown(&["field", "", "NOT"]).contains("Exclude what the next condition matches"));
+    }
+
+    #[test]
+    fn the_next_preview_says_what_each_connector_does() {
+        for (item, says) in [
+            ("AND", "must also match"),
+            ("OR", "either condition may match"),
+            ("AND NOT", "Exclude events"),
+            (")", "Close the open group"),
+        ] {
+            let s = shown(&["next", "a == 1", item]);
+            assert!(s.contains(says), "{item}: {s}");
+        }
+        // Nothing to test-run yet: `log` is not started.
+        assert_eq!(shown(&["next", " ", "done"]), "predicate so far: (empty)\n");
+    }
+
+    /// Real `/usr/bin/log`: it names no "error" when it refuses these.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_predicate_log_refuses_is_reported_as_rejected_not_as_matches() {
+        for bad in ["subsystem ==", "nosuchfield == \"x\"", "date >= \"yesterday\""] {
+            let s = shown(&["next", bad, "done"]);
+            assert!(s.contains("log rejected the predicate:\n"), "{bad}: {s}");
+            assert!(!s.contains("matching events"), "{bad}: {s}");
+        }
+    }
+
+    /// A real event that mentions "error", as the only match.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_match_that_mentions_an_error_is_not_a_rejected_predicate() {
+        let token = format!("complete-me-error-test-{}", std::process::id());
+        assert!(std::process::Command::new("/usr/bin/logger").arg(&token).status().unwrap().success());
+        let pred = format!("process == \"logger\" AND eventMessage == \"{token}\"");
+        // The log store takes a moment to show a new event.
+        let mut s = String::new();
+        for _ in 0..10 {
+            s = shown(&["next", &pred, "done"]);
+            if !s.contains("0 matching events") {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(500));
+        }
+        assert!(s.contains("1 matching events"), "{s}");
+        assert!(!s.contains("rejected"), "{s}");
+    }
 }

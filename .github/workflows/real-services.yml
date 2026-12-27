@@ -2,7 +2,7 @@ name: Real services and sandbox
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, 'checkpoint/**']
     paths: &service_paths
       - 'Cargo.toml'
       - 'Cargo.lock'

@@ -599,8 +599,11 @@ pub(crate) fn ns_date_from_text(text: &str) -> Option<String> {
     tm.tm_min = n(5);
     tm.tm_sec = n(6);
     tm.tm_isdst = -1;
+    // `mktime` carries 30 February over into March: a day or time that does not exist is refused.
+    let (month, day) = (tm.tm_mon, tm.tm_mday);
+    let on_the_clock = tm.tm_hour < 24 && tm.tm_min < 60 && tm.tm_sec < 60;
     let unix = unsafe { libc::mktime(&mut tm) };
-    (unix != -1).then(|| ns_date(unix as i64))
+    (on_the_clock && unix != -1 && (tm.tm_mon, tm.tm_mday) == (month, day)).then(|| ns_date(unix as i64))
 }
 
 /// Date choices: the literal `log` needs, described in local time.
@@ -1168,5 +1171,144 @@ mod tests {
         assert!(modes(&w(&["log", "config", "--mode"]), "").iter().any(|r| r.0 == "stream:live"));
         assert!(!modes(&w(&["log", "config", "--subsystem", "x", "--mode"]), "").iter().any(|r| r.0.starts_with("stream:")));
         assert_eq!(modes(&w(&["log", "config", "--mode"]), "level:info,persist:d")[0].0, "level:info,persist:default");
+    }
+
+    fn words(s: &str) -> Vec<String> {
+        s.split_whitespace().map(String::from).collect()
+    }
+
+    /// The model is read from this Mac's own `log help` pages.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_installed_log_gives_each_option_the_right_kind_of_value() {
+        let cmd = model().expect("/usr/bin/log help");
+        let opt = |sub: &str, long: &str| {
+            cmd.subcommands[sub].options.iter().find(|o| o.longs.iter().any(|l| l == long)).unwrap_or_else(|| panic!("log {sub} --{long}")).clone()
+        };
+        let offers = |sub: &str, long: &str| opt(sub, long).values.into_iter().map(|v| v.0).collect::<Vec<_>>();
+        assert_eq!(opt("show", "predicate").kind, "value");
+        assert!(offers("show", "style").contains(&"ndjson".to_string()));
+        assert_eq!(offers("stats", "style"), ["human", "json"]);
+        assert!(offers("show", "last").contains(&"boot".to_string()));
+        assert!(!offers("collect", "last").contains(&"boot".to_string()));
+        // macOS 27 names --archive in its help; an older one may not, and then there is nothing to offer.
+        if help(&["help", "show"]).contains("--archive") {
+            assert_eq!(opt("show", "archive").kind, "dir");
+        }
+        for topic in ["show", "predicates", "shorthand"] {
+            assert!(cmd.subcommands["help"].subcommands.contains_key(topic), "{topic}");
+        }
+    }
+
+    #[test]
+    fn a_predicate_is_recognised_only_in_a_predicate_value() {
+        let mac = cfg!(target_os = "macos");
+        assert_eq!(predicate_slot(&words("log show --predicate")), mac);
+        assert_eq!(predicate_slot(&words("/usr/bin/log stream --highlight-predicate")), mac);
+        assert!(!predicate_slot(&words("log show --last")));
+        assert!(!predicate_slot(&words("log --predicate")), "no subcommand");
+        assert!(!predicate_slot(&words("log show")));
+        assert!(!predicate_slot(&words("mylog show --predicate")));
+        assert_eq!(slot(&words("log show --start")), Some(("show".into(), "start".into())));
+        assert_eq!(option_value(&words("log show --subsystem a --subsystem b"), "subsystem").as_deref(), Some("b"));
+        assert_eq!(option_value(&words("log config -S com.apple.x"), "subsystem").as_deref(), Some("com.apple.x"));
+        assert_eq!(option_value(&words("log show --last 1h"), "subsystem"), None);
+    }
+
+    #[test]
+    fn a_typed_date_is_local_time_and_anything_else_is_refused() {
+        assert_eq!(ns_date_from_text("@978307200").as_deref(), Some("CAST(0, \"NSDate\")"));
+        let secs = |t: &str| {
+            let lit = ns_date_from_text(t).unwrap_or_else(|| panic!("{t}"));
+            lit["CAST(".len()..lit.find(',').unwrap()].parse::<i64>().unwrap()
+        };
+        assert_eq!(secs("2026-03-10 12:00") - secs("2026-03-10 11:00"), 3600);
+        assert_eq!(secs("2026-03-10T12:00:30") - secs("2026-03-10 12:00"), 30);
+        assert_eq!(secs(" \"2026-03-10\" "), secs("2026-03-10 00:00:00"));
+        for t in ["yesterday", "10/03/2026", "2026-3-10", "2026-03-10 12", "@noon", ""] {
+            assert_eq!(ns_date_from_text(t), None, "{t:?}");
+        }
+    }
+
+    #[test]
+    fn the_subsystem_already_chosen_narrows_the_categories() {
+        assert_eq!(selected_subsystem("subsystem == \"com.apple.xpc\" AND category == ").as_deref(), Some("com.apple.xpc"));
+        assert_eq!(selected_subsystem("s=com.apple.xpc and c=").as_deref(), Some("com.apple.xpc"));
+        assert_eq!(selected_subsystem("process == \"x\""), None);
+        assert!(finished("process == \"x\" "));
+        assert!(!finished("process == \"x\" AND "));
+        assert!(!finished("process"));
+    }
+
+    #[test]
+    fn comparisons_fit_the_field_type() {
+        let ops = |ty| operators(ty).into_iter().map(|r| r.0).collect::<Vec<_>>();
+        assert!(ops("string").contains(&"BEGINSWITH".to_string()));
+        assert!(!ops("string").contains(&"<".to_string()));
+        for ty in ["integer", "date"] {
+            assert!(ops(ty).contains(&"BETWEEN".to_string()), "{ty}");
+            assert!(!ops(ty).contains(&"CONTAINS".to_string()), "{ty}");
+        }
+        assert_eq!(ops("log type"), ["==", "!=", "IN"]);
+    }
+
+    #[test]
+    fn values_come_from_what_runs_now_and_then_from_the_logs() {
+        let (mut cat, mut procs) = fixture();
+        cat.processes.insert("sharingd".into(), 9);
+        cat.processes.insert("old-daemon".into(), 2);
+        cat.process_paths.insert("/usr/libexec/old".into(), 2);
+        cat.sender_paths.insert("/usr/lib/system/libxpc.dylib".into(), 5);
+        procs.push(("91".into(), "kernel_task".into(), "kernel_task".into()));
+        let v = |f: &str| values_for(f, None, &cat, &procs).into_iter().map(|r| r.0).collect::<Vec<_>>();
+        // Running processes first, and no name twice.
+        assert_eq!(v("process"), ["sharingd", "kernel_task", "old-daemon"]);
+        // Only real paths.
+        assert_eq!(v("processImagePath"), ["/usr/libexec/sharingd", "/usr/libexec/old"]);
+        assert_eq!(v("processIdentifier"), ["90", "91"]);
+        assert_eq!(v("sender"), ["libxpc.dylib"]);
+        assert_eq!(v("senderImagePath"), ["/usr/lib/system/libxpc.dylib"]);
+        assert_eq!(v("category"), ["connection", "SFBLEScanner"]);
+        assert_eq!(v("date").len(), date_presets().len());
+        assert!(v("threadIdentifier").is_empty());
+        #[cfg(target_os = "macos")]
+        assert_eq!(v("bootUUID"), [boot_uuid().expect("sysctl")]);
+    }
+
+    #[test]
+    fn option_values_for_times_zones_and_modes() {
+        let c = |line: &str, typed: &str| candidates(&words(line), typed).into_iter().map(|r| r.0).collect::<Vec<_>>();
+        let times = c("log show --start", "");
+        assert_eq!(times.len(), 5);
+        for t in &times {
+            assert!(ns_date_from_text(t).is_some(), "a time the builder itself can read: {t}");
+        }
+        assert_eq!(c("log show --end", "").len(), 5);
+        let zones = c("log show --timezone", "");
+        assert!(zones.contains(&"local".to_string()));
+        assert!(zones.contains(&"Europe/Paris".to_string()), "zones in folders are found");
+        assert!(!zones.iter().any(|z| z.contains(".tab")), "tables are not zones");
+        assert!(c("log config --mode", "").contains(&"level:debug".to_string()));
+        assert!(c("log show --style", "").is_empty(), "fixed lists come from the model");
+        assert!(c("log --start", "").is_empty(), "no subcommand");
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn users_are_offered_by_name_and_number_without_service_accounts() {
+        let rows = candidates(&words("log stream --user"), "");
+        assert!(rows.contains(&("root".to_string(), "uid 0".to_string())));
+        assert!(rows.contains(&("0".to_string(), "root".to_string())));
+        assert!(!rows.iter().any(|r| r.0.starts_with('_') && r.0 != "_spotlight"));
+    }
+
+    #[test]
+    fn a_day_or_time_that_does_not_exist_is_not_moved_to_another() {
+        for t in ["2026-02-30", "2026-02-29", "2026-04-31", "2026-13-01", "2026-00-10", "2026-01-00", "2026-01-01 24:00", "2026-01-01 10:60", "2026-01-01 10:00:60"] {
+            assert_eq!(ns_date_from_text(t), None, "{t}");
+        }
+        for t in ["2028-02-29", "2026-12-31 23:59:59"] {
+            assert!(ns_date_from_text(t).is_some(), "{t}");
+        }
     }
 }
