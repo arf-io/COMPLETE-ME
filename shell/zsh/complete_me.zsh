@@ -331,6 +331,21 @@ _cm_path_add() {
     [[ -z $__cm_new ]] || typeset -gx PATH="$__cm_new"
 }
 
+# complete-me writes the file, and the shell that is running has the new name at once. Without --shell it is
+# for this shell; COMPLETE_ME_ALIAS_SHELL names another.
+_cm_define() {
+    local __cm_file="${XDG_CONFIG_HOME:-$HOME/.config}/complete-me/aliases.zsh" __cm_before= __cm_name __cm_rm=
+    [[ ! -r $__cm_file ]] || __cm_before=$(<"$__cm_file")$'\n'
+    COMPLETE_ME_ALIAS_SHELL=${COMPLETE_ME_ALIAS_SHELL:-zsh} command complete-me "$@" || return
+    for __cm_name; do
+        if [[ -z $__cm_rm ]]; then [[ $__cm_name != --rm ]] || __cm_rm=1; continue; fi
+        [[ $__cm_before == *"# cm:$__cm_name"$'\n'* ]] || continue
+        (( ! $+functions[$__cm_name] )) || unfunction -- "$__cm_name"
+        unset "_comps[$__cm_name]" "_cm_alias_words[$__cm_name]"
+    done
+    [[ -n $__cm_rm || ! -r $__cm_file ]] || source "$__cm_file"
+}
+
 if (( ! $+functions[complete-me] )); then
     function complete-me {
         if [[ $# == 3 && $1 == path && $2 == why && $3 != -* ]]; then
@@ -343,8 +358,11 @@ if (( ! $+functions[complete-me] )); then
             command complete-me path _why "$3" "$kind" "$file"
             return
         fi
+        # Help is the program's own, also for what only the shell can do.
+        if [[ ${1-} == (env|path) && ${@[-1]} == (--help|-h) ]]; then command complete-me "$@"; return; fi
         if [[ ${1-} == env ]]; then _cm_env "${@:2}"; return; fi
         if [[ ${1-} == path && ${2-} == add ]]; then _cm_path_add "${@:3}"; return; fi
+        if [[ ${1-} == alias || ${1-} == func ]]; then _cm_define "$@"; return; fi
         if [[ ${1-} != doctor ]]; then
             command complete-me "$@"
             return

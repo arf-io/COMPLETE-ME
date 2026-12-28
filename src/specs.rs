@@ -51,6 +51,12 @@ pub fn lookup(name: &str) -> Option<Command> {
     parse(text, name).ok()
 }
 
+/// The built-in spec of complete-me itself, whatever the user's folder has.
+pub(crate) fn own() -> Option<Command> {
+    let (name, text) = BUILT_IN[0];
+    parse(text, name).ok()
+}
+
 /// Tell the user about a bad local file, where a message can be read.
 pub fn warn(name: &str) {
     if let Some(Err(e)) = local(name) {

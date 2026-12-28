@@ -94,7 +94,7 @@ commands:
     switches:
       --list: List them
       --rm: Remove some
-      --shell: The shell it is for
+      --shell: The shell it is for, not the one you are in
       --abbr: "A fish abbreviation, which expands as you type"
       --wraps: Complete like this command
       --desc: Its description
@@ -131,8 +131,8 @@ commands:
   env:
     about: Look at a file of variables and apply it
     commands:
-      diff: {about: What a file would change, forms: [{operands: [file]}]}
-      apply: {about: Apply it to this shell, switches: {--yes: Without asking}, forms: [{allows: [--yes], operands: [file]}]}
+      diff: {about: "What a file would change; - reads standard input", forms: [{operands: [file]}]}
+      apply: {about: "Apply it to this shell; - reads standard input", switches: {--yes: Without asking}, forms: [{allows: [--yes], operands: [file]}]}
       undo: {about: Take the last one back, forms: [{operands: []}]}
   path:
     about: Look at PATH
@@ -163,10 +163,10 @@ commands:
   snippets:
     about: "Snippets, and the Bash phrasebook for fish"
     commands:
-      list: {about: List them, forms: [{allows: [--shell shell], operands: []}]}
+      list: {about: List them, switches: {--shell: "As this shell has them"}, forms: [{allows: [--shell shell], operands: []}]}
       phrasebook: {about: "Bash, and how fish says it", forms: [{operands: []}]}
       fish-abbrs: {about: As fish abbreviations, forms: [{operands: []}]}
-      pick: {about: "Choose one, with fzf", forms: [{allows: [--shell shell], operands: []}]}
+      pick: {about: "Choose one, with fzf", switches: {--shell: "As this shell has them"}, forms: [{allows: [--shell shell], operands: []}]}
   bash2fish:
     about: "Translate Bash to fish, with a safety check"
     forms: [{operands: ["[code]"]}]

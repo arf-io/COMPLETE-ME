@@ -329,7 +329,7 @@ pub(super) fn api_candidates(words: &[String]) -> Rows {
 
 pub(crate) fn run(args: &[String]) -> i32 {
     let [tool, action, tail @ ..] = args else {
-        eprintln!("usage: complete-me cloud lambda instances [ID] | dreamhost records [NAME]");
+        eprintln!("{}", crate::cli::usage_of("cloud"));
         return 2;
     };
     if !matches!(

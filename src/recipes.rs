@@ -157,7 +157,7 @@ pub(crate) fn run(args: &[String]) -> i32 {
             return edit(shell == "fish");
         }
         _ => {
-            eprintln!("usage: complete-me recipe list | show NAME | expand NAME [VALUE…]");
+            eprintln!("{}", crate::cli::usage_of("recipe"));
             return 2;
         }
     };

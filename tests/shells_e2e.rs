@@ -2672,3 +2672,55 @@ fn bash_and_zsh_add_to_path_in_the_running_shell() {
     assert_eq!(out.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&out.stderr).contains("not loaded here"));
 }
+
+/// `complete-me alias` in Bash and zsh made a fish function, and the running shell knew nothing of it.
+#[test]
+fn an_alias_is_for_the_shell_you_are_in_and_works_at_once() {
+    // fish has its configuration here, in the folder of the test: without it, it looks for no functions there.
+    for (shell, flag, other) in [("bash", "--norc", "zsh"), ("zsh", "-f", "bash"), ("fish", "--private", "bash")] {
+        if !have(shell) { continue; }
+        let e = Env::new(&format!("alias-here-{shell}"));
+        let runtime = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("shell/{shell}/complete_me.{shell}"));
+        let source = format!("source {}\n", fq(runtime.to_str().unwrap()));
+        let run = |script: String| {
+            let out = e.cmd(shell).env("HOME", &e.tmp).env_remove("COMPLETE_ME_ALIAS_SHELL").args([flag, "-c", &(source.clone() + &script)]).output().unwrap();
+            assert!(out.status.success(), "{shell}: {:?}: {}\n{}", out.status, String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+            String::from_utf8_lossy(&out.stdout).into_owned()
+        };
+        let said = if shell == "fish" {
+            run(format!("complete-me alias hello-cm \"printf '<%s>'\"; or exit 2\nhello-cm 'a  b' c; or exit 3\n\
+                set -gx COMPLETE_ME_ALIAS_SHELL {other}\ncomplete-me alias there-cm printf there; or exit 4\nfunctions -q there-cm; and exit 5\nexit 0\n"))
+        } else {
+            // An alias of the same name must not break the file that defines the function.
+            let expand = if shell == "bash" { "shopt -s expand_aliases\n" } else { "" };
+            run(format!("{expand}alias hello-cm='echo old'\n\
+                complete-me alias hello-cm \"printf '<%s>'\" || exit 2\nhello-cm 'a  b' c || exit 3\n\
+                complete-me func two-cm $'printf 1\\nprintf \"$1\"' || exit 4\n[[ $(two-cm 2) == 12 ]] || exit 5\n\
+                complete-me alias --rm two-cm || exit 6\ntypeset -f two-cm >/dev/null && exit 7\n\
+                typeset -f hello-cm >/dev/null || exit 8\n\
+                COMPLETE_ME_ALIAS_SHELL={other}\ncomplete-me alias there-cm printf there || exit 9\ntypeset -f there-cm >/dev/null && exit 10\n\
+                complete-me alias --shell {shell} here-cm printf here || exit 11\nhere-cm || exit 12\nexit 0\n"))
+        };
+        assert!(said.contains("<a  b><c>"), "{shell}: {said}");
+        assert!(e.tmp.join(format!("config/complete-me/aliases.{other}")).exists(), "{shell}");
+        assert_eq!(e.tmp.join("config/fish/functions/hello-cm.fish").exists(), shell == "fish", "{shell}");
+        // And in the next session.
+        assert!(run("hello-cm again\n".into()).contains("<again>"), "{shell}");
+    }
+}
+
+/// `env` and `path add` are the shell's own, and their help is the program's.
+#[test]
+fn help_for_what_the_shell_does_itself() {
+    let e = Env::new("help-shell");
+    for (shell, flag) in [("bash", "--norc"), ("zsh", "-f"), ("fish", "--no-config")] {
+        if !have(shell) { continue; }
+        let runtime = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("shell/{shell}/complete_me.{shell}"));
+        for words in ["env", "env apply", "env undo", "path", "path add", "path why"] {
+            let script = format!("source {}\ncomplete-me {words} --help\n", fq(runtime.to_str().unwrap()));
+            let out = e.cmd(shell).env("HOME", &e.tmp).args([flag, "-c", &script]).output().unwrap();
+            let said = String::from_utf8_lossy(&out.stdout);
+            assert!(out.status.success() && said.starts_with(&format!("complete-me {words}: ")), "{shell}: {words}: {:?}: {said}\n{}", out.status, String::from_utf8_lossy(&out.stderr));
+        }
+    }
+}

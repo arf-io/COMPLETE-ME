@@ -182,7 +182,7 @@ impl<'a> Endpoint<'a> {
 
 pub(crate) fn run(args: &[String]) -> i32 {
     let [host, rest @ ..] = args else {
-        eprintln!("usage: complete-me proxmox HOST [pct|qm|pvesm|vzdump|qmrestore|zfs|zpool ARG…]");
+        eprintln!("{}", crate::cli::usage_of("proxmox"));
         return 2;
     };
     let hosts = hosts();

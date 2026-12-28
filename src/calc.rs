@@ -853,7 +853,7 @@ pub(crate) fn receipt(args: &[String]) -> i32 {
 }
 
 pub(crate) fn run(args: &[String]) -> i32 {
-    if args.is_empty() || args == ["--help"] {
+    if args.is_empty() || args == ["--help"] || args == ["-h"] {
         println!("usage: complete-me calc [--last NUMBER] 'EXPRESSION'");
         println!("       complete-me calc --receipt [--last NUMBER] 'x := 2+4=6*x=36-5=31'");
         return if args.is_empty() { 2 } else { 0 };

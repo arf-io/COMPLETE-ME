@@ -353,3 +353,78 @@ fn a_mistyped_command_gets_a_short_answer() {
         assert!(meant.is_none_or(|name| said.contains(name)), "{said}");
     }
 }
+
+#[test]
+fn aliases_of_bash_and_zsh_are_listed_changed_and_removed_whole() {
+    let f = Fixture::new();
+    let file = |shell: &str| std::fs::read_to_string(f.dir.join(format!("config/complete-me/aliases.{shell}"))).unwrap();
+    for shell in ["bash", "zsh"] {
+        f.check(&["alias", "--shell", shell, "one-line", "printf", "hello"], 0);
+        f.check(&["alias", "--shell", shell, "--wraps", "git switch", "like-git", "printf"], 0);
+        assert!(file(shell).contains("_complete_me_alias_register like-git git switch  # cm:like-git\n"), "{}", file(shell));
+        let before = file(shell);
+        for body in ["printf one\n\nprintf two", "printf three # said", "printf four &", "find . -exec printf %s {} \\;"] {
+            f.check(&["func", "--shell", shell, "many", body], 0);
+            let syntax = std::process::Command::new(shell).args(["-n", "-c", &file(shell)]).output();
+            if let Ok(syntax) = syntax {
+                assert!(syntax.status.success(), "{shell}: {body:?}: {}\n{}", String::from_utf8_lossy(&syntax.stderr), file(shell));
+            }
+            assert_eq!(file(shell).matches("many() {").count(), 1, "{}", file(shell));
+        }
+        let listed = f.check(&["alias", "--list"], 0);
+        for name in ["one-line", "like-git", "many"] {
+            assert!(listed.lines().any(|line| line.starts_with(name) && line.contains(&format!(" {shell} "))), "{shell}: {name}: {listed}");
+        }
+        f.check(&["alias", "--rm", "many"], 0);
+        assert_eq!(file(shell), before);
+        f.check(&["alias", "--rm", "one-line", "like-git"], 0);
+        assert_eq!(file(shell).lines().count(), 1, "{}", file(shell));
+        f.check(&["alias", "--shell", shell, "--abbr", "gst", "git", "status"], 2);
+        f.check(&["func", "--shell", shell, "empty", " "], 2);
+    }
+    assert_eq!(f.check(&["alias", "--list"], 0), "");
+}
+
+/// Most of them took `--help` for an argument: an error, a wrong answer, or a picker that opened.
+#[test]
+fn every_command_answers_help() {
+    let f = Fixture::new();
+    // A picker that starts would say so, and then the test ends instead of waiting for a key.
+    f.executable("fzf", "#!/bin/sh\necho started >&2\nexit 9\n");
+    let usage = f.check(&["--help"], 0);
+    let mut names: Vec<String> = usage.lines().filter_map(|line| line.strip_prefix("  ")).filter(|line| !line.starts_with([' ', '-']))
+        .map(|line| line.split(' ').next().unwrap().to_string()).collect();
+    names.dedup();
+    names.push("func".into());
+    assert!(names.len() > 25, "{names:?}");
+    let own = ["alias", "func", "doctor", "calc"];
+    let mut asked: Vec<Vec<String>> = names.into_iter().map(|name| vec![name]).collect();
+    let mut seen = 0;
+    while let Some(path) = asked.pop() {
+        for flag in ["--help", "-h"] {
+            let args: Vec<&str> = path.iter().map(String::as_str).chain([flag]).collect();
+            let out = f.command().args(&args).stdin(std::process::Stdio::null()).output().unwrap();
+            let (said, wrong) = (String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+            assert!(out.status.success() && wrong.is_empty(), "{args:?}: {:?}: {wrong}", out.status);
+            assert!(said.contains(&format!("complete-me {}", path.join(" "))), "{args:?}: {said}");
+            assert!(said.contains("usage:") || said.contains("COMMAND --help"), "{args:?}: {said}");
+            if !own.contains(&path[0].as_str()) {
+                for row in said.lines().filter(|line| line.starts_with("  --")) {
+                    assert!(row.trim_start().split_once("  ").is_some_and(|(_, about)| !about.trim().is_empty()), "{args:?}: nothing said of {row:?}");
+                }
+            }
+            if flag == "--help" && !own.contains(&path[0].as_str()) && said.contains("COMMAND --help") {
+                asked.extend(said.lines().filter_map(|line| line.strip_prefix("  ")).map(|line| line.split("  ").next().unwrap().split(' ').map(String::from).collect()));
+            }
+        }
+        seen += 1;
+    }
+    assert!(seen > 40, "{seen}");
+    let add = f.check(&["path", "add", "--help"], 0);
+    for part in ["--append", "--move", "--dry-run", "<folder>"] {
+        assert!(add.contains(part), "{add}");
+    }
+    // A word that is not ours keeps its --help.
+    f.check(&["alias", "--shell", "bash", "wants-help", "--", "git", "diff", "--help"], 0);
+    assert!(f.check(&["alias", "--list"], 0).contains("git diff --help"));
+}

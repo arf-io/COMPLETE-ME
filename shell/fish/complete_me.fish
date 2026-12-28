@@ -862,6 +862,9 @@ function __complete_me_define
     if set -q _flag_help; or set -q _flag_list; or set -q _flag_rm
         return 0
     end
+    if not set -q _flag_shell[-1]; and not set -q _flag_abbr; and test -n "$COMPLETE_ME_ALIAS_SHELL"
+        set _flag_shell $COMPLETE_ME_ALIAS_SHELL
+    end
     if set -q _flag_shell[-1]; and not contains -- $_flag_shell[-1] fish all
         return 0
     end
@@ -1047,6 +1050,11 @@ function __complete_me_env
 end
 
 function complete-me -d 'Generate completions and manage fish functions, aliases and PATH'
+    # Help is the program's own, also for what only the shell can do.
+    if contains -- "$argv[1]" env path; and contains -- "$argv[-1]" --help -h
+        command complete-me $argv
+        return
+    end
     switch "$argv[1]"
         case doctor
             __complete_me_doctor $argv[2..]

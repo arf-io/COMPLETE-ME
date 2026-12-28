@@ -1,9 +1,11 @@
 //! complete-me command line: dispatch.
+use crate::model::Form;
 use crate::*;
 
 pub const USAGE: &str = "complete-me — completions for everything, safely
 
 usage: complete-me <command> [args]
+       complete-me <command> --help
 
 Completions
   gen CMD…            generate completions (--force --quick --quiet)
@@ -49,6 +51,73 @@ Other machines
 
   --version
 ";
+
+/// What the commands take that hand the rest to another tool. Their spec only says "arguments".
+const FREE: &[(&str, &str)] = &[
+    ("proxmox", "HOST [pct|qm|pvesm|vzdump|qmrestore|zfs|zpool ARG…]"),
+    ("kube", "CONTEXT NAMESPACE|@all COMMAND …"),
+    ("cloud", "lambda instances [ID] | dreamhost records [NAME]"),
+    ("zfs-path", "DATASET [RELATIVE-PATH]"),
+    ("recipe", "list | show NAME | expand NAME [VALUE…]"),
+];
+
+pub(crate) fn usage_of(name: &str) -> String {
+    let takes = FREE.iter().find(|(command, _)| *command == name).map_or("", |(_, takes)| takes);
+    format!("usage: complete-me {name} {takes}")
+}
+
+/// `complete-me COMMAND --help`, from the spec that Tab reads: only where every word before it is a command of ours.
+fn help_for(args: &[String]) -> Option<String> {
+    let (last, path) = args.split_last()?;
+    // These have a page of their own, with examples.
+    if !["--help", "-h"].contains(&last.as_str()) || ["alias", "func", "doctor", "calc"].contains(&path.first()?.as_str()) {
+        return None;
+    }
+    let tool = specs::own()?;
+    let command = path.iter().try_fold(&tool, |at, word| at.subcommands.get(word))?;
+    let name = path.join(" ");
+    let mut out = format!("complete-me {name}: {}\n\n", command.desc);
+    let rows = |rows: Vec<(String, String)>| {
+        let wide = rows.iter().map(|(word, _)| word.chars().count()).max().unwrap_or(0);
+        rows.into_iter().map(|(word, says)| format!("  {}\n", format!("{word}{}  {says}", " ".repeat(wide - word.chars().count())).trim_end())).collect::<String>()
+    };
+    if FREE.iter().any(|(free, _)| *free == name) {
+        return Some(out + &usage_of(&name) + "\n");
+    }
+    if !command.subcommands.is_empty() {
+        out += &rows(command.subcommands.iter().map(|(word, sub)| (format!("{name} {word}"), sub.desc.clone())).collect());
+        return Some(format!("{out}\ncomplete-me {name} COMMAND --help says more of one.\n"));
+    }
+    for (i, form) in command.forms.iter().enumerate() {
+        out += format!("{} complete-me {name} {}", if i == 0 { "usage:" } else { "      " }, form.usage()).trim_end();
+        out += "\n";
+        if !form.about.is_empty() {
+            out += &format!("           {}\n", form.about);
+        }
+    }
+    let mut says: Vec<(String, String)> = vec![];
+    for value in command.forms.iter().flat_map(|form| form.operands.iter().flatten()).map(|operand| &operand.value) {
+        let choices = value.choices.iter().map(|(word, about)| if about.is_empty() { word.clone() } else { format!("{word} ({about})") }).collect::<Vec<_>>();
+        let about = [value.about.clone(), choices.join(", ")].into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(": ");
+        let row = (format!("<{}>", value.name), about);
+        if !row.1.is_empty() && !says.contains(&row) {
+            says.push(row);
+        }
+    }
+    for switch in command.forms.iter().flat_map(Form::switches) {
+        let value = switch.value.as_ref().map(|value| format!(" <{}>", value.name)).unwrap_or_default();
+        let about = if switch.about.is_empty() { switch.flags.iter().find_map(|flag| command.option(flag)).map(|option| option.desc.clone()).unwrap_or_default() } else { switch.about.clone() };
+        let row = (switch.flags.join(", ") + &value, about);
+        if !says.contains(&row) {
+            says.push(row);
+        }
+    }
+    if !says.is_empty() {
+        out += "\n";
+        out += &rows(says);
+    }
+    Some(out)
+}
 
 /// The commands of USAGE. `alias / func` stands for two.
 fn commands() -> Vec<&'static str> {
@@ -101,6 +170,10 @@ pub fn main(args: &[String]) -> i32 {
         return 2;
     };
     let rest = &args[1..];
+    if let Some(text) = help_for(args) {
+        print!("{text}");
+        return 0;
+    }
     match sub.as_str() {
         "--version" | "-V" => {
             println!("complete-me {VERSION}");

@@ -242,7 +242,7 @@ pub(crate) fn run_path(args: &[String]) -> i32 {
         [dataset] => (dataset, ""),
         [dataset, relative] => (dataset, relative.as_str()),
         _ => {
-            eprintln!("usage: complete-me zfs-path DATASET [RELATIVE-PATH]");
+            eprintln!("{}", crate::cli::usage_of("zfs-path"));
             return 2;
         }
     };

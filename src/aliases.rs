@@ -111,7 +111,24 @@ pub fn write_fish(name: &str, body: &str, desc: &str, is_alias: bool) -> Result<
     Ok(path)
 }
 
-pub fn write_sh(shell: &str, name: &str, body: &str, is_alias: bool) -> PathBuf {
+/// The lines of aliases.bash or aliases.zsh without those of NAME, and whether there were any. A function of
+/// several lines goes from `# cm-from:NAME` to `# cm:NAME`.
+fn without(text: &str, name: &str) -> (Vec<String>, bool) {
+    let (from, tag) = (format!("  # cm-from:{name}"), format!("# cm:{name}"));
+    let (mut inside, mut found) = (false, false);
+    let mut kept = vec![];
+    for line in text.lines() {
+        let ours = inside || line.ends_with(&from) || line.ends_with(&tag);
+        inside = ours && !line.ends_with(&tag) && (inside || line.ends_with(&from));
+        found |= ours;
+        if !ours {
+            kept.push(line.to_string());
+        }
+    }
+    (kept, found)
+}
+
+pub fn write_sh(shell: &str, name: &str, body: &str, is_alias: bool, wraps: Option<&str>) -> Result<PathBuf, String> {
     let mut sbody = to_sh(body);
     if is_alias && !is_match(placeholder(), body) {
         sbody += " \"$@\"";
@@ -123,23 +140,30 @@ pub fn write_sh(shell: &str, name: &str, body: &str, is_alias: bool) -> PathBuf 
     if sbody.split_whitespace().next() == Some(name) {
         sbody = format!("command {sbody}");
     }
-    let wraps = wraps_of(body);
+    let wraps = wraps.map(String::from).unwrap_or_else(|| wraps_of(body));
     let path = sh_file(shell);
-    let _ = std::fs::create_dir_all(path.parent().unwrap());
-    let existing = std::fs::read_to_string(&path).ok();
-    let mut lines: Vec<String> = match &existing {
-        Some(t) => t.split('\n').map(String::from).collect(),
-        None => vec![format!("{MARK}: aliases and functions. Sourced from your rc file.")],
+    std::fs::create_dir_all(path.parent().unwrap()).map_err(|e| e.to_string())?;
+    let mut lines = match std::fs::read_to_string(&path) {
+        Ok(text) => without(&text, name).0,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => vec![format!("{MARK}: aliases and functions. Sourced from your rc file.")],
+        Err(e) => return Err(format!("complete-me: {}: {e}", path.display())),
     };
     let tag = format!("# cm:{name}");
-    lines.retain(|l| !l.ends_with(&tag));
-    lines.push(format!("{name}() {{ {sbody}; }}  {tag}"));
+    // An alias of that name would be put in place of the name in the next line.
+    lines.push(format!("unalias {name} 2>/dev/null || true  {tag}"));
+    // What a `; }` behind it would spoil stands on lines of its own.
+    if sbody.contains(['\n', '#']) || sbody.trim_end().ends_with(['&', ';']) {
+        lines.push(format!("{name}() {{  # cm-from:{name}"));
+        lines.extend(sbody.lines().map(String::from));
+        lines.push(format!("}}  {tag}"));
+    } else {
+        lines.push(format!("{name}() {{ {sbody}; }}  {tag}"));
+    }
     if !wraps.is_empty() {
         lines.push(format!("_complete_me_alias_register {name} {wraps}  {tag}"));
     }
-    let text: Vec<String> = lines.into_iter().filter(|l| !l.is_empty()).collect();
-    let _ = std::fs::write(&path, text.join("\n") + "\n");
-    path
+    std::fs::write(&path, lines.join("\n") + "\n").map_err(|e| format!("complete-me: {}: {e}", path.display()))?;
+    Ok(path)
 }
 
 pub fn write_abbr(name: &str, body: &str) -> PathBuf {
@@ -169,10 +193,9 @@ pub fn remove(name: &str) {
     for shell in ["bash", "zsh"] {
         let f = sh_file(shell);
         if let Ok(t) = std::fs::read_to_string(&f) {
-            let lines: Vec<&str> = t.split('\n').collect();
-            let kept: Vec<&str> = lines.iter().copied().filter(|l| !l.ends_with(&tag)).collect();
-            if kept.len() != lines.len() {
-                let _ = std::fs::write(&f, kept.join("\n"));
+            let (kept, found) = without(&t, name);
+            if found {
+                let _ = std::fs::write(&f, kept.join("\n") + "\n");
                 println!("removed {name} from {}", f.display());
             }
         }
@@ -215,6 +238,23 @@ pub fn list_all() {
             }
         }
     }
+    for shell in ["bash", "zsh"] {
+        let mut several: Option<(String, Vec<String>)> = None;
+        for line in std::fs::read_to_string(sh_file(shell)).unwrap_or_default().lines() {
+            if let Some((name, body)) = &mut several {
+                if line.ends_with(&format!("# cm:{name}")) {
+                    println!("{} {}  {}", pad(name, 14), pad(shell, 4), body.join("; "));
+                    several = None;
+                } else {
+                    body.push(line.trim().to_string());
+                }
+            } else if let Some((_, name)) = line.split_once("() {  # cm-from:") {
+                several = Some((name.to_string(), vec![]));
+            } else if let Some(m) = find(re!(r"^(\S+)\(\) \{ (.*); \}  # cm:"), line) {
+                println!("{} {}  {}", pad(group(&m, 1), 14), pad(shell, 4), group(&m, 2));
+            }
+        }
+    }
 }
 
 fn edit_new(name: &str, wraps: Option<&str>) -> i32 {
@@ -247,12 +287,14 @@ pub const HELP: &str = "usage: complete-me alias|func NAME [COMMAND…] [--shell
   complete-me alias logs 'journalctl -u $1 -f' # $1 goes where you put it; extra args are passed on
   complete-me alias --abbr gs git status       # fish abbreviation: expands as you type
   complete-me func mkcd 'mkdir -p $1; and cd $1'
-  complete-me func NAME                        # opens $EDITOR on a template
+  complete-me func NAME                        # opens $EDITOR on a template, for fish
+
+Without --shell it is for the shell you are in, or the one that COMPLETE_ME_ALIAS_SHELL names.
 ";
 
 pub fn run(args: &[String], is_alias: bool) -> i32 {
     // argparse-style: known flags anywhere, everything else positional
-    let (mut shell, mut abbr, mut wraps, mut desc, mut list, mut rm) = ("fish".to_string(), false, None::<String>, None::<String>, false, None::<Vec<String>>);
+    let (mut shell, mut abbr, mut wraps, mut desc, mut list, mut rm) = (None::<String>, false, None::<String>, None::<String>, false, None::<Vec<String>>);
     let mut pos: Vec<String> = vec![];
     let mut i = 0;
     while i < args.len() {
@@ -264,7 +306,7 @@ pub fn run(args: &[String], is_alias: bool) -> i32 {
             }
             "--shell" => {
                 i += 1;
-                shell = args.get(i).cloned().unwrap_or_default();
+                shell = Some(args.get(i).cloned().unwrap_or_default());
             }
             "--abbr" => abbr = true,
             "--list" => list = true,
@@ -284,15 +326,17 @@ pub fn run(args: &[String], is_alias: bool) -> i32 {
                 pos.extend(args[i + 1..].iter().cloned());
                 break;
             }
-            s if s.starts_with("--shell=") => shell = s["--shell=".len()..].into(),
+            s if s.starts_with("--shell=") => shell = Some(s["--shell=".len()..].into()),
             _ => pos.push(a.clone()),
         }
         i += 1;
     }
-    if !["fish", "bash", "zsh", "all"].contains(&shell.as_str()) {
-        eprintln!("complete-me: --shell must be fish, bash, zsh or all");
-        return 2;
-    }
+    // The function complete-me in Bash and zsh names its own shell here, where the person has not named one.
+    let named = if shell.is_some() { "--shell" } else { "COMPLETE_ME_ALIAS_SHELL" };
+    let shell = shell.unwrap_or_else(|| {
+        // Only fish has abbreviations.
+        std::env::var("COMPLETE_ME_ALIAS_SHELL").ok().filter(|s| !abbr && !s.is_empty()).unwrap_or_else(|| "fish".into())
+    });
     if list {
         list_all();
         return 0;
@@ -302,6 +346,14 @@ pub fn run(args: &[String], is_alias: bool) -> i32 {
             remove(&n);
         }
         return 0;
+    }
+    if !["fish", "bash", "zsh", "all"].contains(&shell.as_str()) {
+        eprintln!("complete-me: {named} must be fish, bash, zsh or all");
+        return 2;
+    }
+    if abbr && !["fish", "all"].contains(&shell.as_str()) {
+        eprintln!("complete-me: --abbr makes a fish abbreviation, and {shell} has none");
+        return 2;
     }
     let Some(name) = pos.first().cloned() else {
         eprintln!("usage: complete-me alias NAME COMMAND…   (see --help)");
@@ -313,16 +365,20 @@ pub fn run(args: &[String], is_alias: bool) -> i32 {
     }
     let body_parts = &pos[1..];
     let mut body = body_parts.join(" ");
-    if body.is_empty() && !is_alias {
+    if body.trim().is_empty() && !is_alias {
         if !is_tty(0) {
             use std::io::Read;
             let _ = std::io::stdin().read_to_string(&mut body);
         }
-        if body.is_empty() {
+        if body.trim().is_empty() && shell != "fish" {
+            eprintln!("complete-me: give the code of the function; the template in $EDITOR is for --shell fish");
+            return 2;
+        }
+        if body.trim().is_empty() {
             return edit_new(&name, wraps.as_deref());
         }
     }
-    if body.is_empty() {
+    if body.trim().is_empty() {
         eprintln!("complete-me: give the command the alias stands for");
         return 2;
     }
@@ -350,7 +406,13 @@ pub fn run(args: &[String], is_alias: bool) -> i32 {
                 println!("fish -> {}  (available immediately in every fish; TAB completes like: {})", p.display(), if like.is_empty() { "n/a".into() } else { like });
             }
         } else {
-            println!("{sh} -> {}", write_sh(sh, &name, &body, is_alias).display());
+            match write_sh(sh, &name, &body, is_alias, wraps.as_deref()) {
+                Ok(p) => println!("{sh} -> {}", p.display()),
+                Err(e) => {
+                    eprintln!("{e}");
+                    return 1;
+                }
+            }
         }
     }
     0

@@ -308,7 +308,7 @@ fn routed_args(args: &[String]) -> Option<(String, Vec<String>)> {
 
 pub(crate) fn run(args: &[String]) -> i32 {
     let [context, namespace, rest @ ..] = args else {
-        eprintln!("usage: complete-me kube CONTEXT NAMESPACE|@all COMMAND …");
+        eprintln!("{}", crate::cli::usage_of("kube"));
         return 2;
     };
     if !context_name(context)

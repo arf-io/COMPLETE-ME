@@ -50,7 +50,7 @@ fn misc_goldens() {
     for (name, body) in [("gsw", "git switch"), ("logs", "journalctl -u $1 -f"), ("ls", "ls -la")] {
         let p = aliases::write_fish(name, body, &format!("alias {name}={body}"), true).unwrap();
         compare(&format!("alias.{name}.fish"), &std::fs::read_to_string(p).unwrap(), &mut fails);
-        aliases::write_sh("bash", name, body, true);
+        aliases::write_sh("bash", name, body, true, None).unwrap();
     }
     compare("alias.bash", &std::fs::read_to_string(dir.join("complete-me/aliases.bash")).unwrap(), &mut fails);
     // a file the user wrote is never overwritten

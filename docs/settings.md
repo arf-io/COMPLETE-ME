@@ -40,6 +40,7 @@ fish has two more of its own. Any value switches the part off:
 
 | setting | default | what it does |
 |---|---|---|
+| `COMPLETE_ME_ALIAS_SHELL` | the shell you are in | `fish`, `bash`, `zsh` or `all`: for whom `alias` and `func` write without `--shell`. |
 | `COMPLETE_ME_PROXMOX_IP` | off | `1` adds the addresses of a guest once a prefix leaves only one. |
 | `COMPLETE_ME_LAMBDA_API_KEY` | none | The key for listing Lambda Cloud instances. |
 | `COMPLETE_ME_DREAMHOST_API_KEY` | none | A DreamHost key that may only list DNS records. |
