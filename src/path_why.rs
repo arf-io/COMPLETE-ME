@@ -12,12 +12,77 @@ fn visible(text: &str) -> String {
     output
 }
 
+const USAGE: &str = "usage: complete-me path list | add [--prepend|--append] [--move] [--dry-run] FOLDER… | why COMMAND";
+
+fn path() -> Vec<PathBuf> {
+    std::env::var_os("PATH").map(|path| std::env::split_paths(&path).collect()).unwrap_or_default()
+}
+
+/// The PATH that Bash and zsh are to set, on stdout, or nothing; what is said to the person goes to stderr. 1: nothing to change.
+/// fish has fish_add_path for it.
+fn add(args: &[String]) -> i32 {
+    let known = ["--prepend", "--append", "--move", "--dry-run"];
+    let (flags, folders): (Vec<_>, Vec<_>) = args.iter().filter(|arg| *arg != "--").partition(|arg| arg.starts_with('-'));
+    let has = |flag: &str| flags.iter().any(|arg| *arg == flag);
+    if folders.is_empty() || flags.iter().any(|arg| !known.contains(&arg.as_str())) || has("--append") && has("--prepend") {
+        eprintln!("{USAGE}");
+        return 2;
+    }
+    let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    let old = path();
+    let mut kept = old.clone();
+    let mut new: Vec<PathBuf> = vec![];
+    for folder in folders {
+        // Whole, and without a slash at the end. A link keeps its name, except where `..` has to be followed.
+        let mut folder = cwd.join(folder).components().collect::<PathBuf>();
+        if folder.components().any(|part| part == std::path::Component::ParentDir) {
+            folder = folder.canonicalize().unwrap_or(folder);
+        }
+        let shown = visible(&folder.to_string_lossy());
+        if !folder.is_dir() {
+            eprintln!("complete-me path add: no such folder: {shown}");
+        } else if folder.to_string_lossy().contains([':', '\n']) {
+            eprintln!("complete-me path add: PATH cannot hold this name: {shown}");
+        } else if !new.contains(&folder) && (has("--move") || !old.contains(&folder)) {
+            kept.retain(|dir| *dir != folder);
+            new.push(folder);
+        }
+    }
+    let after: Vec<PathBuf> = if has("--append") { kept.into_iter().chain(new).collect() } else { new.into_iter().chain(kept).collect() };
+    let Ok(joined) = std::env::join_paths(&after) else { return 2 };
+    if after == old {
+        eprintln!("PATH stays as it is.");
+        return 1;
+    }
+    if has("--dry-run") {
+        eprintln!("PATH would be {}", visible(&joined.to_string_lossy()));
+        return 0;
+    }
+    use std::io::Write;
+    use std::os::unix::ffi::OsStrExt;
+    i32::from(std::io::stdout().write_all(joined.as_bytes()).is_err())
+}
+
 pub(crate) fn run(args: &[String]) -> i32 {
+    match args.first().map(String::as_str) {
+        None | Some("list") if args.len() < 2 => {
+            for dir in path() {
+                println!("{}", visible(&dir.to_string_lossy()));
+            }
+            return 0;
+        }
+        Some("_add") => return add(&args[1..]),
+        Some("add") => {
+            eprintln!("complete-me path add: only the shell itself can change its PATH, and complete-me's part of it is not loaded here (see complete-me doctor)");
+            return 2;
+        }
+        _ => {}
+    }
     let (name, shell_kind, shell_file) = match args {
         [mode, name] if mode == "why" => (name, "", ""),
         [mode, name, kind, file] if mode == "_why" => (name, kind.as_str(), file.as_str()),
         _ => {
-            eprintln!("usage: complete-me path why COMMAND");
+            eprintln!("{USAGE}");
             return 2;
         }
     };
@@ -28,8 +93,7 @@ pub(crate) fn run(args: &[String]) -> i32 {
 
     let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     let absolute = |path: &Path| cwd.join(path);
-    let path = std::env::var_os("PATH");
-    let dirs = path.as_ref().map(|p| std::env::split_paths(p).collect::<Vec<_>>()).unwrap_or_default();
+    let dirs = path();
     let count_duplicates = !name.contains('/');
     let candidates: Vec<_> = if count_duplicates {
         dirs.iter().enumerate().filter_map(|(index, dir)| {

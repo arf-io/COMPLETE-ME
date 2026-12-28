@@ -250,6 +250,87 @@ if (( ! $+functions[zfs-path] && ! $+commands[zfs-path] && ! $+aliases[zfs-path]
     }
 fi
 
+# What only the shell itself can do: change its environment. complete-me reads the file and says what
+# to do, as names and values that no shell parses.
+typeset -ga _cm_env_undo
+_cm_env_restore() {
+    emulate -L zsh
+    local __cm_failed=0
+    while (( $# >= 3 )); do
+        case $2 in
+            absent) unset -v -- "$1" || __cm_failed=1 ;;
+            exported) typeset -gx -- "$1=$3" || __cm_failed=1 ;;
+            *) typeset -g +x -- "$1=$3" || __cm_failed=1 ;;
+        esac
+        shift 3
+    done
+    return $__cm_failed
+}
+_cm_env_apply() {
+    emulate -L zsh
+    local __cm_yes= __cm_text __cm_name __cm_kind __cm_answer
+    local -i __cm_i
+    [[ ${1-} != --yes ]] || { __cm_yes=1; shift }
+    if (( $# != 1 )); then
+        print -u2 -r -- 'usage: complete-me env apply [--yes] FILE|-'
+        return 2
+    fi
+    if (( ZSH_SUBSHELL )); then
+        print -u2 -r -- 'complete-me env apply: this is a copy of the shell, and the change would go with it. Give the file itself, or < FILE.'
+        return 1
+    fi
+    local -a __cm_plan __cm_before
+    __cm_text=$(command complete-me env _plan "$1") || return 1
+    __cm_plan=("${(@0)__cm_text}")
+    # What stands behind the last NUL is empty.
+    [[ -n $__cm_plan[-1] ]] || __cm_plan[-1]=()
+    [[ ${__cm_plan[-1]-} == ready ]] || return 1
+    __cm_plan[-1]=()
+    if (( ! $#__cm_plan )); then print -r -- 'No environment changes.'; return 0; fi
+    for (( __cm_i = 1; __cm_i <= $#__cm_plan; __cm_i += 3 )); do
+        __cm_name=$__cm_plan[__cm_i+1]
+        __cm_kind=${(Pt)__cm_name}
+        if [[ -n $__cm_kind && ( $__cm_kind != scalar* || $__cm_kind == *readonly* ) ]]; then
+            print -u2 -r -- "complete-me env: $__cm_name is a list, a number or read-only here"
+            return 1
+        elif [[ -z $__cm_kind ]]; then __cm_before+=("$__cm_name" absent '')
+        elif [[ $__cm_kind == *export* ]]; then __cm_before+=("$__cm_name" exported "${(P)__cm_name}")
+        else __cm_before+=("$__cm_name" plain "${(P)__cm_name}")
+        fi
+        print -r -- "$__cm_plan[__cm_i] $__cm_name"
+    done
+    if [[ -z $__cm_yes ]]; then
+        read -r "__cm_answer?Apply to this zsh session? [y/N] " </dev/tty || return 1
+        [[ $__cm_answer == [yY] ]] || return 1
+    fi
+    for (( __cm_i = 1; __cm_i <= $#__cm_plan; __cm_i += 3 )); do
+        __cm_name=$__cm_plan[__cm_i+1]
+        if [[ $__cm_plan[__cm_i] == remove ]]; then unset -v -- "$__cm_name"; else typeset -gx -- "$__cm_name=$__cm_plan[__cm_i+2]"; fi || {
+            _cm_env_restore "${(@)__cm_before}"
+            print -u2 -r -- 'complete-me env: unable to apply environment changes'
+            return 1
+        }
+    done
+    _cm_env_undo=("${(@)__cm_before}")
+}
+_cm_env() {
+    case ${1-} in
+        apply) _cm_env_apply "${@:2}" ;;
+        undo)
+            if (( $# > 1 )); then print -u2 -r -- 'usage: complete-me env undo'; return 2; fi
+            if (( ! $#_cm_env_undo )); then print -u2 -r -- 'complete-me env: no changes to undo'; return 1; fi
+            _cm_env_restore "${(@)_cm_env_undo}" || return
+            _cm_env_undo=()
+            print -r -- 'Restored the previous environment.' ;;
+        *) command complete-me env "$@" ;;
+    esac
+}
+_cm_path_add() {
+    local __cm_new
+    __cm_new=$(command complete-me path _add "$@") || return
+    [[ -z $__cm_new ]] || typeset -gx PATH="$__cm_new"
+}
+
 if (( ! $+functions[complete-me] )); then
     function complete-me {
         if [[ $# == 3 && $1 == path && $2 == why && $3 != -* ]]; then
@@ -262,6 +343,8 @@ if (( ! $+functions[complete-me] )); then
             command complete-me path _why "$3" "$kind" "$file"
             return
         fi
+        if [[ ${1-} == env ]]; then _cm_env "${@:2}"; return; fi
+        if [[ ${1-} == path && ${2-} == add ]]; then _cm_path_add "${@:3}"; return; fi
         if [[ ${1-} != doctor ]]; then
             command complete-me "$@"
             return

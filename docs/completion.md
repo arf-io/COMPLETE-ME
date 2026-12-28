@@ -576,7 +576,9 @@ complete-me path list
 complete-me path add ~/.local/bin
 ```
 
-The last command delegates to `fish_add_path` and accepts its options. Functions created through
+In fish the last command delegates to `fish_add_path`, accepts its options and keeps the addition. In Bash
+and zsh it changes `PATH` in the running session: at the front, or with `--append` at the end. A folder that
+is there already stays where it is without `--move`. `--dry-run` only says what `PATH` would be. Functions created through
 `complete-me func` are loaded in the running fish session and saved for future sessions.
 
 Run `complete-me path why python` through the loaded fish, Bash, or zsh hook to see the selected
@@ -587,7 +589,7 @@ The report also identifies repeated directories. The standalone binary can inspe
 ## Environment changes
 
 `complete-me env diff FILE` compares a file with the current exported environment. It prints the
-names it would add, change, or remove. In fish, `complete-me env apply FILE` previews those changes
+names it would add, change, or remove. `complete-me env apply FILE` previews those changes
 and prompts before applying them. Use `apply --yes FILE` to confirm up front and `env undo` to
 restore the last applied change in that fish session. Undo is stored in memory and restores values,
 list elements, and export and path attributes. Edits target global variables in the running fish
@@ -606,7 +608,11 @@ unset OLD_PROFILE
 EOF
 ```
 
-In fish, `complete-me env apply --yes - < .env.local` reads the same format from stdin.
+`complete-me env apply --yes - < .env.local` reads the same format from stdin. In Bash give the file with `<`,
+not through a pipe: Bash runs each part of a pipe in a copy of the shell, and complete-me says so.
+
+Bash and zsh change ordinary variables. One that is a list, a number or read-only in the shell is refused,
+and then nothing is changed. What is applied and undone is the running session, in every shell.
 
 ## Project recipes
 

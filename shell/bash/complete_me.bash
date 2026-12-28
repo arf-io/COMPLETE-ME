@@ -344,6 +344,84 @@ if ! builtin type -t zfs-path >/dev/null; then
     complete -F _cm_aug zfs-path
 fi
 
+# What only the shell itself can do: change its environment. complete-me reads the file and says what
+# to do, as names and values that no shell parses.
+_cm_env_undo=()
+_cm_env_restore() {
+    local __cm_failed=0
+    while (( $# >= 3 )); do
+        case $2 in
+            absent) unset -v "$1" || __cm_failed=1 ;;
+            exported) builtin export "$1=$3" || __cm_failed=1 ;;
+            *) builtin export -n "$1=$3" || __cm_failed=1 ;;
+        esac
+        shift 3
+    done
+    return $__cm_failed
+}
+_cm_env_apply() {
+    local __cm_yes='' __cm_field __cm_i __cm_name __cm_kind __cm_answer
+    [[ ${1-} != --yes ]] || { __cm_yes=1; shift; }
+    if (( $# != 1 )); then
+        echo 'usage: complete-me env apply [--yes] FILE|-' >&2
+        return 2
+    fi
+    # Bash gives each part of a pipe a copy of the shell, and the change would be gone with it.
+    if (( BASH_SUBSHELL )); then
+        echo 'complete-me env apply: this is a copy of the shell, and the change would go with it. Give the file itself, or < FILE.' >&2
+        return 1
+    fi
+    local -a __cm_plan=() __cm_before=()
+    while IFS= read -r -d '' __cm_field; do __cm_plan+=("$__cm_field"); done < <(command complete-me env _plan "$1")
+    __cm_i=${#__cm_plan[@]}
+    [[ $__cm_i -gt 0 && ${__cm_plan[__cm_i - 1]} == ready ]] || return 1
+    unset '__cm_plan[__cm_i - 1]'
+    if (( __cm_i == 1 )); then echo 'No environment changes.'; return 0; fi
+    for (( __cm_i = 0; __cm_i < ${#__cm_plan[@]}; __cm_i += 3 )); do
+        __cm_name=${__cm_plan[__cm_i + 1]}
+        __cm_kind=$(declare -p "$__cm_name" 2>/dev/null)
+        __cm_kind=${__cm_kind#declare -} __cm_kind=${__cm_kind%%[ =]*}
+        if [[ $__cm_kind == *[aAirnlu]* ]]; then
+            echo "complete-me env: $__cm_name is a list, a number or read-only here" >&2
+            return 1
+        elif [[ -z $__cm_kind ]]; then __cm_before+=("$__cm_name" absent '')
+        elif [[ $__cm_kind == *x* ]]; then __cm_before+=("$__cm_name" exported "${!__cm_name-}")
+        else __cm_before+=("$__cm_name" plain "${!__cm_name-}")
+        fi
+        printf '%s %s\n' "${__cm_plan[__cm_i]}" "$__cm_name"
+    done
+    if [[ -z $__cm_yes ]]; then
+        read -r -p 'Apply to this Bash session? [y/N] ' __cm_answer </dev/tty || return 1
+        [[ $__cm_answer == [yY] ]] || return 1
+    fi
+    for (( __cm_i = 0; __cm_i < ${#__cm_plan[@]}; __cm_i += 3 )); do
+        __cm_name=${__cm_plan[__cm_i + 1]}
+        if [[ ${__cm_plan[__cm_i]} == remove ]]; then unset -v "$__cm_name"; else builtin export "$__cm_name=${__cm_plan[__cm_i + 2]}"; fi || {
+            _cm_env_restore "${__cm_before[@]}"
+            echo 'complete-me env: unable to apply environment changes' >&2
+            return 1
+        }
+    done
+    _cm_env_undo=("${__cm_before[@]}")
+}
+_cm_env() {
+    case ${1-} in
+        apply) _cm_env_apply "${@:2}" ;;
+        undo)
+            if (( $# > 1 )); then echo 'usage: complete-me env undo' >&2; return 2; fi
+            if (( ! ${#_cm_env_undo[@]} )); then echo 'complete-me env: no changes to undo' >&2; return 1; fi
+            _cm_env_restore "${_cm_env_undo[@]}" || return
+            _cm_env_undo=()
+            echo 'Restored the previous environment.' ;;
+        *) command complete-me env "$@" ;;
+    esac
+}
+_cm_path_add() {
+    local __cm_new
+    __cm_new=$(command complete-me path _add "$@") || return
+    [[ -z $__cm_new ]] || builtin export PATH="$__cm_new"
+}
+
 # The child binary cannot inspect Readline or completion bindings on its own.
 if ! declare -F complete-me >/dev/null; then
     function complete-me {
@@ -354,6 +432,8 @@ if ! declare -F complete-me >/dev/null; then
             command complete-me path _why "$3" "$kind" "$file"
             return
         fi
+        if [[ ${1-} == env ]]; then _cm_env "${@:2}"; return; fi
+        if [[ ${1-} == path && ${2-} == add ]]; then _cm_path_add "${@:3}"; return; fi
         if [[ ${1-} != doctor ]]; then
             command complete-me "$@"
             return

@@ -1501,6 +1501,8 @@ mod host {
                     std::time::Duration::from_secs(10),
                     None,
                 );
+                // Without the rendered page there is nothing to compare with, and nothing would be lost.
+                assert!(!rendered.trim().is_empty(), "{name}: mandoc printed nothing");
                 let text = parse::parse_help(&parse::clean(&rendered), &name, "man");
                 let before = all_flags(&md);
                 let top_before: HashSet<String> = text.options.iter().flat_map(|o| o.flags()).collect();
@@ -1526,5 +1528,6 @@ mod host {
             }
         }
         println!("{pages} mdoc pages, {with_verbs} with verbs, {moved} options moved under verbs, {fallback} from the text");
+        assert!(pages > 0 && with_verbs > 0, "no mdoc page with verbs in {dirs}: nothing was tested");
     }
 }

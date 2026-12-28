@@ -80,6 +80,16 @@ jobs:
         run: |
           make check
           cargo test --locked --release --no-fail-fast
+      # macOS writes its own pages in mdoc, so this test is ignored elsewhere. Its last line
+      # counts the pages. cargo is content when a name matches no test, so the step is not.
+      - name: Every mdoc page of the system keeps its options
+        if: runner.os == 'macOS'
+        run: |
+          log="$RUNNER_TEMP/mdoc-pages.txt"
+          cargo test --locked --release --lib -- --ignored --exact --nocapture \
+            mdoc::host::system_pages_lose_no_flags_and_split_verbs > "$log" 2>&1 || { tail -40 "$log"; exit 1; }
+          grep 'mdoc pages,' "$log"
+          grep '^test result: ok. 1 passed' "$log"
       # The repository has no rustfmt check: `cargo fmt --check` does not pass on
       # the current source, so formatting is not enforced here.
       - name: Clippy

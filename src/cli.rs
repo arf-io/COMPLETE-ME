@@ -21,6 +21,7 @@ Understand a line
   regex …             explain | complete | build | flavor
   find …              explain | values | operators
   path why COMMAND    explain which command PATH resolves and list alternatives
+  path list | add     show PATH in search order, or add folders to it in this shell (--append --move --dry-run)
   calc [--receipt] 'EXPRESSION'   evaluate arithmetic; --receipt numbers each step of a chain
   bytes FILE          show local file landmarks and byte offsets
   log-predicate       guided macOS log predicate builder (fzf; alt-P in the shells)
@@ -30,7 +31,7 @@ Your own shortcuts and settings
   recipe …            list | show NAME | expand NAME [VALUE…]
   snippets …          list | phrasebook | fish-abbrs | pick
   bash2fish [CODE]    translate bash to fish with a safety check
-  env …               diff FILE|- | apply [--yes] FILE|- | undo (apply and undo in fish)
+  env …               diff FILE|- | apply [--yes] FILE|- | undo
 
 Live values
   live -- WORDS       live candidates for supported commands (--current TOKEN)

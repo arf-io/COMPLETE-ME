@@ -267,8 +267,11 @@ completions. zsh also completes the plain aliases of your own `.zshrc`, such as 
 In fish, `complete-me alias --list` shows managed aliases and fish aliases from the running shell.
 Use `complete-me func --list` to see fish functions and `complete-me func --save NAME` to save a
 function already defined in the shell. A function created with `complete-me func NAME 'BODY'`
-is loaded immediately. `complete-me path list` prints `PATH` in search order. Add directories with
-`complete-me path add DIRECTORY…`, which uses `fish_add_path` and accepts its options.
+is loaded immediately.
+
+`complete-me path list` prints `PATH` in search order, and `complete-me path add DIRECTORY…` adds to it.
+fish keeps the addition for later sessions (it uses `fish_add_path` and accepts its options). Bash and zsh
+add it to the running session, with `--append`, `--move` and `--dry-run`.
 
 Run `complete-me path why python` from fish, Bash, or zsh to see what the shell selects, which
 executables it shadows, and which directories occur more than once in `PATH`.
@@ -280,9 +283,9 @@ complete-me env diff .env.local
 ```
 
 The preview shows which exported variables would be added, changed, or removed. Values stay
-redacted. In fish, `complete-me env apply .env.local` shows the same preview and asks before
-applying it to the current session. `complete-me env undo` restores the previous values and fish
-variable attributes from the last successful apply. Use `-` to read pasted assignments from stdin.
+redacted. `complete-me env apply .env.local` shows the same preview and asks before
+applying it to the current session. `complete-me env undo` restores the previous values and
+what was exported from the last successful apply. Works in fish, Bash and zsh. Use `-` to read pasted assignments from stdin.
 [Environment file syntax](docs/completion.md#environment-changes)
 
 ### Save commands with live arguments
@@ -328,6 +331,8 @@ abbreviations and more. [All settings](docs/settings.md)
 | alt-r | Live regex builder. |
 | alt-x | Explains the current command line. |
 | alt-j | Snippets, and the bash-to-fish phrasebook. |
+| alt-shift-r | Replaces a `complete-me recipe expand` line with the command it stands for. |
+| ctrl-alt-p, alt-shift-p | Guided builder for a macOS `log` predicate. Some terminals do not send alt-shift-p. |
 | Enter | Runs the line. In fish, bash gets translated and checked first. |
 
 ---

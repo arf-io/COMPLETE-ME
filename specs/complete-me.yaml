@@ -18,6 +18,7 @@ values:
   expression: {about: "arithmetic, in quotes"}
   code: {about: "Bash code, in quotes"}
   file: {kind: file}
+  folder: {kind: dir}
   provider: {live: providers}
   slot: {kind: choice, choices: {git: a git address, url: an address, path: a path that exists, dir: a folder that exists}}
 switches:
@@ -131,12 +132,19 @@ commands:
     about: Look at a file of variables and apply it
     commands:
       diff: {about: What a file would change, forms: [{operands: [file]}]}
-      apply: {about: "Apply it, in fish", switches: {--yes: Without asking}, forms: [{allows: [--yes], operands: [file]}]}
-      undo: {about: "Take the last one back, in fish", forms: [{operands: []}]}
+      apply: {about: Apply it to this shell, switches: {--yes: Without asking}, forms: [{allows: [--yes], operands: [file]}]}
+      undo: {about: Take the last one back, forms: [{operands: []}]}
   path:
     about: Look at PATH
     commands:
       why: {about: Which program a name means and what it hides, forms: [{operands: [command]}]}
+      list: {about: Every folder in search order, forms: [{operands: []}]}
+      add:
+        about: Add folders to PATH in this shell
+        switches: {--prepend: "At the front, as without it", --append: At the end, --move: Also when it is there already, --dry-run: Only say what would be}
+        forms:
+          - {allows: [--prepend, --move, --dry-run], operands: [folder...]}
+          - {needs: [--append], allows: [--move, --dry-run], operands: [folder...]}
   proxmox: {about: "pct, qm, pvesm, zfs or zpool on a configured node", forms: [{operands: [argument...]}]}
   cloud: {about: Lambda Cloud instances or DreamHost DNS names, forms: [{operands: [argument...]}]}
   kube: {about: kubectl with a chosen context and namespace, forms: [{operands: [argument...]}]}

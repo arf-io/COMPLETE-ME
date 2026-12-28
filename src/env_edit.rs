@@ -90,7 +90,7 @@ pub(crate) fn run(args: &[String]) -> i32 {
     let (mode, source) = match args {
         [mode, source] if matches!(mode.as_str(), "diff" | "_plan") => (mode.as_str(), source),
         [mode, ..] if matches!(mode.as_str(), "apply" | "undo") => {
-            eprintln!("complete-me env {mode} requires the loaded fish integration");
+            eprintln!("complete-me env {mode}: only the shell itself can change its environment, and complete-me's part of it is not loaded here (see complete-me doctor)");
             return 2;
         }
         _ => {

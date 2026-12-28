@@ -1118,9 +1118,8 @@ complete -c complete-me -n '__fish_seen_subcommand_from proxmox kube cloud zfs-p
 complete -c complete-me -n __complete_me_recipe_slot -x -k -a '(__complete_me_recipe_candidates)'
 complete -c complete-me -n '__fish_seen_subcommand_from func' -l list -d 'List definitions in fish'
 complete -c complete-me -n '__fish_seen_subcommand_from func' -l save -xa '(functions --names)' -d 'Save a fish function'
-complete -c complete-me -n '__fish_seen_subcommand_from path; and not __fish_seen_subcommand_from add list why' -xa 'list add'
 complete -c complete-me -n '__fish_seen_subcommand_from path; and __fish_seen_subcommand_from add' -a '(__fish_complete_directories (__complete_me_current))' -f
-for __cm_flag in append prepend global universal path move verbose dry-run
+for __cm_flag in global universal path verbose   # of fish_add_path; the others are in the spec
     complete -c complete-me -n '__fish_seen_subcommand_from path; and __fish_seen_subcommand_from add' -l $__cm_flag
 end
 set -e __cm_flag

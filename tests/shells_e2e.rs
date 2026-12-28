@@ -2559,3 +2559,116 @@ fn a_lookup_that_answers_on_the_second_try_is_asked_again() {
     assert!(e.tmp.join("answered-before").exists(), "the first lookup never ran");
     assert!(String::from_utf8_lossy(&output.stdout).contains("vm-fixture"), "{output:?}");
 }
+
+/// Three keys worked in every shell and stood in no list.
+#[test]
+fn the_table_of_keys_has_every_key_of_every_shell() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let read = |path: &str| std::fs::read_to_string(root.join(path)).unwrap();
+    // A capital is the letter with shift, in all three.
+    let named = |letter: &str| match letter.chars().next().unwrap() {
+        c if c.is_ascii_uppercase() => format!("alt-shift-{}", c.to_ascii_lowercase()),
+        c => format!("alt-{c}"),
+    };
+    let after = |text: &str, start: &str, length: usize| -> Vec<String> {
+        text.match_indices(start).filter_map(|(i, _)| text.get(i + start.len()..i + start.len() + length).map(String::from)).collect()
+    };
+    let (fish, bash, zsh) = (read("shell/fish/complete_me.fish"), read("shell/bash/complete_me.bash"), read("shell/zsh/complete_me.zsh"));
+    let mut keys = std::collections::BTreeMap::new();
+    keys.insert("fish", after(&fish, "bind -M $mode alt-", 1).iter().map(|k| named(k)).collect::<Vec<_>>());
+    keys.insert("bash", after(&bash, "bind -m $_cm_m -x '\"\\e", 1).iter().filter(|k| *k != "\\").map(|k| named(k)).collect());
+    keys.insert("zsh", after(&zsh, "bindkey -M $_cm_m '^[", 1).iter().filter(|k| *k != "^").map(|k| named(k)).collect());
+    for (shell, text, control) in [("fish", &fish, "bind -M $mode ctrl-alt-p "), ("bash", &bash, r#"'"\e\C-p": "#), ("zsh", &zsh, "'^[^P' ")] {
+        assert!(text.contains(control), "{shell}");
+        keys.get_mut(shell).unwrap().push("ctrl-alt-p".into());
+    }
+    let readme = read("README.md");
+    let table: Vec<&str> = readme.split("## Keys").nth(1).unwrap().split("\n---").next().unwrap()
+        .lines().filter_map(|line| line.strip_prefix("| ")?.split(" |").next()).flat_map(|names| names.split(", ")).collect();
+    let mut told: Vec<String> = table.iter().filter(|key| key.contains("alt-")).map(|key| key.to_string()).collect();
+    told.sort();
+    for (shell, mut keys) in keys {
+        keys.sort();
+        assert_eq!(keys, told, "{shell}");
+    }
+}
+
+/// What only fish could do: apply a file of variables, take it back, and add to PATH.
+#[test]
+fn bash_and_zsh_apply_and_undo_an_environment_file() {
+    let e = Env::new("env-edit-sh");
+    std::fs::write(e.tmp.join("profile.env"), "export CM_ENV_ADD='$(printf never) ; literal'\nCM_ENV_CHANGE=\"new\\nline\"\nCM_ENV_DROP=\nunset CM_ENV_GONE\nCM_ENV_PLAIN=2\n").unwrap();
+    std::fs::write(e.tmp.join("invalid.env"), "CM_ENV_EXTRA=set\nprintf 'not an assignment'\n").unwrap();
+    std::fs::write(e.tmp.join("list.env"), "CM_ENV_EXTRA=set\nCM_ENV_LIST=x\n").unwrap();
+    std::fs::write(e.tmp.join("same.env"), "CM_ENV_CHANGE=old\n").unwrap();
+    for (shell, flag) in [("bash", "--norc"), ("zsh", "-f")] {
+        if !have(shell) { continue; }
+        let runtime = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("shell/{shell}/complete_me.{shell}"));
+        let script = format!(r#"
+            source {}
+            export CM_ENV_CHANGE=old CM_ENV_DROP=old CM_ENV_GONE='a  b'
+            CM_ENV_PLAIN=1 CM_ENV_LIST=(a b)
+            complete-me env diff profile.env >/dev/null || exit 2
+            [[ $CM_ENV_CHANGE == old ]] || exit 3
+            complete-me env apply --yes profile.env || exit 4
+            /bin/sh -c 'test "$CM_ENV_ADD" = '\''$(printf never) ; literal'\'' && test "${{CM_ENV_DROP-unset}}" = "" && test "${{CM_ENV_GONE-unset}}" = unset && test "$CM_ENV_PLAIN" = 2' || exit 5
+            [[ $CM_ENV_CHANGE == $'new\nline' ]] || exit 6
+            complete-me env apply --yes invalid.env && exit 7
+            complete-me env apply --yes list.env >/dev/null && exit 8
+            [[ -z ${{CM_ENV_EXTRA-}} && ${{#CM_ENV_LIST[@]}} == 2 ]] || exit 9
+            complete-me env undo || exit 10
+            [[ -z ${{CM_ENV_ADD+set}} && $CM_ENV_CHANGE == old && $CM_ENV_DROP == old && $CM_ENV_GONE == 'a  b' && $CM_ENV_PLAIN == 1 ]] || exit 11
+            /bin/sh -c 'test "${{CM_ENV_PLAIN-unset}}" = unset && test "$CM_ENV_GONE" = "a  b"' || exit 12
+            complete-me env undo && exit 13
+            complete-me env apply --yes same.env || exit 14
+            complete-me env apply --yes - < profile.env >/dev/null || exit 15
+            [[ $CM_ENV_PLAIN == 2 ]] || exit 16
+            ( complete-me env apply --yes same.env ) && exit 17
+            exit 0
+        "#, fq(runtime.to_str().unwrap()));
+        let out = e.cmd(shell).env("HOME", &e.tmp).args([flag, "-c", &script]).output().unwrap();
+        let (stdout, stderr) = (String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+        assert!(out.status.success(), "{shell}: {:?}: {stdout}\n{stderr}", out.status);
+        assert!(stdout.starts_with("add CM_ENV_ADD\nchange CM_ENV_CHANGE\nchange CM_ENV_DROP\nremove CM_ENV_GONE\nadd CM_ENV_PLAIN\nRestored"), "{shell}: {stdout}");
+        assert!(stdout.ends_with("No environment changes.\n") && !stdout.contains("never"), "{shell}: {stdout}");
+        let said: Vec<_> = stderr.lines().filter(|line| line.starts_with("complete-me")).collect();
+        assert_eq!(said.len(), 4, "{shell}: {stderr}");
+        for (line, part) in said.iter().zip(["on line 2", "CM_ENV_LIST is a list", "no changes to undo", "a copy of the shell"]) {
+            assert!(line.contains(part), "{shell}: {stderr}");
+        }
+    }
+}
+
+#[test]
+fn bash_and_zsh_add_to_path_in_the_running_shell() {
+    let e = Env::new("path-add-sh");
+    for dir in ["one", "two", "with:colon"] { std::fs::create_dir_all(e.tmp.join(dir)).unwrap(); }
+    for (shell, flag) in [("bash", "--norc"), ("zsh", "-f")] {
+        if !have(shell) { continue; }
+        let runtime = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("shell/{shell}/complete_me.{shell}"));
+        let script = format!(r#"
+            source {}
+            cd {}
+            here=$(pwd -P) start=$PATH
+            complete-me path add ./one two/ || exit 2
+            [[ $PATH == "$here/one:$here/two:$start" ]] || exit 3
+            complete-me path add one && exit 4
+            complete-me path add one/../two && exit 12
+            complete-me path add --append --move one || exit 5
+            [[ $PATH == "$here/two:$start:$here/one" ]] || exit 6
+            now=$PATH
+            complete-me path add --dry-run --move one || exit 7
+            complete-me path add missing with:colon && exit 8
+            complete-me path add --unknown one && exit 9
+            [[ $PATH == "$now" ]] || exit 10
+            [[ $(complete-me path list | head -1) == "$here/two" ]] || exit 11
+            exit 0
+        "#, fq(runtime.to_str().unwrap()), fq(e.tmp.to_str().unwrap()));
+        let out = e.cmd(shell).env("HOME", &e.tmp).args([flag, "-c", &script]).output().unwrap();
+        assert!(out.status.success(), "{shell}: {:?}: {}\n{}", out.status, String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    }
+    // Without the shell's part nothing is pretended.
+    let out = e.cmd("complete-me").args(["path", "add", "one"]).output().unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("not loaded here"));
+}
